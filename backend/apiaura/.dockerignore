@@ -1,0 +1,50 @@
+# Secrets & local environment files (never bake into image layers)
+.env
+.env.*
+!.env.example
+
+# Build artifacts & dependencies
+target/
+build/
+out/
+*.jar
+*.war
+*.ear
+
+# Local logs & temporary files
+logs/
+*.log
+*.log.*
+*.tmp
+*.bak
+*.swp
+
+# Version control & docs
+.git/
+.gitignore
+.gitattributes
+*.md
+HELP.md
+
+# Docker files themselves (avoid cache invalidation when docs/compose change)
+Dockerfile*
+docker-compose*.yml
+compose*.yaml
+.dockerignore
+
+# OS & IDE metadata
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.apt_generated/
+.DS_Store
+Thumbs.db
+
+# Windows wrapper script not needed in Linux containers
+mvnw.cmd

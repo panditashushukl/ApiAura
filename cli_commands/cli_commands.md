@@ -75,3 +75,17 @@ The application logs:
 AdminDataInitializer: Seeding skipped (default behavior). Pass '--seed' or argument 'seed' via CLI to seed initial permissions, roles, and admin user.
 ```
 and launches the HTTP server immediately without executing any database initialization scripts or queries.
+
+---
+
+## 3. Running via Docker & Docker Compose
+
+To run the backend and PostgreSQL in containers (with Flyway migrations and one-shot seeding), see [backend/apiaura/DOCKER.md](../backend/apiaura/DOCKER.md).
+
+Quick reference from `backend/apiaura/`:
+
+```bash
+docker compose up -d --build
+docker compose run --rm seed
+```
+
