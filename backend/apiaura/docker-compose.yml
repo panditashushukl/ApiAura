@@ -8,21 +8,18 @@ x-backend-common: &backend-common
   init: true
   security_opt:
     - no-new-privileges:true
-  depends_on:
-    postgres:
-      condition: service_healthy
   env_file:
     - path: .env
       required: false
   environment:
     APPLICATION_NAME: ${APPLICATION_NAME:-ApiAura}
     SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-    DB_CONNECTION: postgresql
-    DB_HOST: postgres
-    DB_PORT: 5432
-    DB_DATABASE: ${DOCKER_DB_DATABASE:-apiaura}
-    DB_USERNAME: ${DOCKER_DB_USERNAME:-apiaura}
-    DB_PASSWORD: ${DOCKER_DB_PASSWORD:-apiaura_dev_password}
+    DB_CONNECTION: ${DB_CONNECTION:-postgresql}
+    DB_HOST: ${DB_HOST:-}
+    DB_PORT: ${DB_PORT:-5432}
+    DB_DATABASE: ${DB_DATABASE:-}
+    DB_USERNAME: ${DB_USERNAME:-}
+    DB_PASSWORD: ${DB_PASSWORD:-}
     JPA_DDL_AUTO: ${JPA_DDL_AUTO:-validate}
     JPA_SHOW_SQL: ${JPA_SHOW_SQL:-false}
     FLYWAY_ENABLED: ${FLYWAY_ENABLED:-true}
@@ -32,6 +29,7 @@ x-backend-common: &backend-common
     FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4200}
     API_EXECUTION_ALLOW_LOCAL_DEVELOPMENT: ${API_EXECUTION_ALLOW_LOCAL_DEVELOPMENT:-false}
     MAIL_ENABLED: ${MAIL_ENABLED:-false}
+    MANAGEMENT_HEALTH_MAIL_ENABLED: ${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}
     ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@apiaura.com}
     ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@123456}
     ADMIN_NAME: ${ADMIN_NAME:-System Admin}
@@ -40,28 +38,6 @@ x-backend-common: &backend-common
     - apiaura-net
 
 services:
-  postgres:
-    image: postgres:18.1-alpine
-    container_name: apiaura-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${DOCKER_DB_DATABASE:-apiaura}
-      POSTGRES_USER: ${DOCKER_DB_USERNAME:-apiaura}
-      POSTGRES_PASSWORD: ${DOCKER_DB_PASSWORD:-apiaura_dev_password}
-    ports:
-      # Bound to localhost and defaulted to 5434 to avoid conflicting with host PostgreSQL on 5432/5433
-      - "127.0.0.1:${DOCKER_DB_PORT:-5434}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DOCKER_DB_USERNAME:-apiaura} -d ${DOCKER_DB_DATABASE:-apiaura}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-    networks:
-      - apiaura-net
-
   backend:
     <<: *backend-common
     container_name: apiaura-backend
@@ -86,7 +62,6 @@ services:
     command: ["--seed", "--exit"]
 
 volumes:
-  postgres_data:
   backend_logs:
 
 networks:
