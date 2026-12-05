@@ -1,4 +1,4 @@
 export const environment = {
   production: true,
-  apiBaseUrl: 'https://apiaura.dpdns.org/api/v1',
+  apiBaseUrl: 'https://api.apiaura.dpdns.org/api/v1',
 };
