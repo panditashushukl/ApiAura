@@ -57,7 +57,7 @@ jobs:
         run: npm run build
 
       - name: Upload production build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-prod-dist
           path: frontend/dist/ApiAura/browser/
@@ -71,33 +71,32 @@ jobs:
 
     steps:
       - name: Download production build artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-prod-dist
           path: dist
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
 
-      - name: Sync assets to S3
+      - name: Upload build to S3
         env:
           S3_BUCKET: ${{ secrets.S3_BUCKET }}
         run: |
+          S3_BUCKET="$(printf '%s' "$S3_BUCKET" | tr -d '[:space:]')"
+          S3_BUCKET="${S3_BUCKET#s3://}"
+          S3_BUCKET="${S3_BUCKET%/}"
           : "${S3_BUCKET:?S3_BUCKET secret is not set}"
+
           aws s3 sync dist/ "s3://${S3_BUCKET}" \
             --delete \
             --exclude "index.html" \
             --cache-control "public,max-age=31536000,immutable"
 
-      - name: Upload index.html without aggressive caching
-        env:
-          S3_BUCKET: ${{ secrets.S3_BUCKET }}
-        run: |
-          : "${S3_BUCKET:?S3_BUCKET secret is not set}"
           aws s3 cp dist/index.html "s3://${S3_BUCKET}/index.html" \
             --cache-control "no-cache,no-store,must-revalidate"
 
