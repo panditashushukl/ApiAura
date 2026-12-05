@@ -113,9 +113,9 @@ ApiAura/
 │       └── org/                     # Organizations, encrypted invitations, workspaces, members
 ├── frontend/                        # Angular 22 + Tailwind v4 + Angular Material SPA
 │   ├── package.json
-│   ├── .env.example
-│   ├── scripts/set-env.mjs          # Generates src/environments/environment*.ts from .env
-│   └── src/app/
+│   └── src/
+│       ├── environments/            # environment.development.ts & environment.prod.ts
+│       └── app/
 │       ├── components/              # Topbar, Sidebar, Logo, AuthModal
 │       ├── core/                    # Auth & Admin services, guards, HTTP interceptor, theme
 │       └── pages/                   # Admin console, Profile settings, Reset password
@@ -175,13 +175,11 @@ ApiAura/
 
 ### 2. Frontend Setup (`frontend`)
 
-1. Install dependencies and configure environment variables:
+1. Install dependencies and verify or update environment URLs in `src/environments/environment.development.ts` and `src/environments/environment.prod.ts` if needed:
    ```bash
    cd frontend
-   cp .env.example .env
    npm install
    ```
-   `frontend/.env` configures `DEV_API_BASE_URL` (default `http://localhost:8080/api/v1`) and `PROD_API_BASE_URL`. Running `npm start`, `npm run build`, or `npm test` automatically runs `scripts/set-env.mjs` to generate `src/environments/environment*.ts`.
 
 2. **Start the Angular dev server** (runs on `http://localhost:4200`):
    ```bash
