@@ -156,13 +156,16 @@ jobs:
           mkdir -p /opt/apiaura/logs
           chown -R 10001:10001 /opt/apiaura/logs
 
+          echo "Logging in to ECR..."
           ECR_PASSWORD=$(aws ecr get-login-password --region "$AWS_REGION")
           printf '%s\n' "$ECR_PASSWORD" | docker login --username AWS --password-stdin "$REGISTRY"
 
+          echo "Pulling ${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}..."
           docker pull "${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
           docker stop apiaura-backend || true
           docker rm apiaura-backend || true
 
+          echo "Starting apiaura-backend container..."
           docker run -d \
             --name apiaura-backend \
             --restart unless-stopped \
@@ -174,8 +177,15 @@ jobs:
             -e JPA_DDL_AUTO=validate \
             "${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
+          echo "Waiting for /actuator/health..."
           i=1
-          while [ "$i" -le 30 ]; do
+          while [ "$i" -le 36 ]; do
+            RUNNING=$(docker inspect -f '{{.State.Running}}' apiaura-backend 2>/dev/null || echo "false")
+            if [ "$RUNNING" != "true" ]; then
+              echo "Container stopped unexpectedly during startup; logs:" >&2
+              docker logs --tail=100 apiaura-backend >&2 || true
+              exit 1
+            fi
             if curl -fsS http://localhost:8080/actuator/health >/dev/null 2>&1 || wget -qO- http://localhost:8080/actuator/health >/dev/null 2>&1; then
               echo "Backend healthy after ${i} check(s)."
               docker image prune -f
@@ -203,7 +213,8 @@ jobs:
           echo "Dispatched SSM command: $COMMAND_ID"
 
           STATUS="Pending"
-          for _ in $(seq 1 40); do
+          INVOCATION_JSON=""
+          for _ in $(seq 1 90); do
             sleep 5
             INVOCATION_JSON=$(aws ssm get-command-invocation \
               --command-id "$COMMAND_ID" \
@@ -227,4 +238,8 @@ jobs:
           done
 
           echo "Timed out waiting for SSM command $COMMAND_ID (last status: $STATUS)" >&2
+          if [ -n "$INVOCATION_JSON" ]; then
+            printf '%s\n' "$INVOCATION_JSON" | jq -r '.StandardOutputContent'
+            printf '%s\n' "$INVOCATION_JSON" | jq -r '.StandardErrorContent' >&2
+          fi
           exit 1
