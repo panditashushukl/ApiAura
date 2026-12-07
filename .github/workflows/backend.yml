@@ -155,6 +155,7 @@ jobs:
 
           mkdir -p /opt/apiaura/logs
           chown -R 10001:10001 /opt/apiaura/logs
+          chmod 600 /opt/apiaura/.env
 
           echo "Logging in to ECR..."
           ECR_PASSWORD=$(aws ecr get-login-password --region "$AWS_REGION")
@@ -169,7 +170,7 @@ jobs:
           docker run -d \
             --name apiaura-backend \
             --restart unless-stopped \
-            -p 8080:8080 \
+            --network host \
             -v /opt/apiaura/logs:/app/logs \
             --env-file /opt/apiaura/.env \
             -e SPRING_PROFILES_ACTIVE=prod \
@@ -180,9 +181,10 @@ jobs:
           echo "Waiting for /actuator/health..."
           i=1
           while [ "$i" -le 36 ]; do
-            RUNNING=$(docker inspect -f '{{.State.Running}}' apiaura-backend 2>/dev/null || echo "false")
-            if [ "$RUNNING" != "true" ]; then
-              echo "Container stopped unexpectedly during startup; logs:" >&2
+            C_STATUS=$(docker inspect -f '{{.State.Status}}' apiaura-backend 2>/dev/null || echo "missing")
+            RESTART_COUNT=$(docker inspect -f '{{.RestartCount}}' apiaura-backend 2>/dev/null || echo "1")
+            if [ "$C_STATUS" != "running" ] || [ "$RESTART_COUNT" -gt 0 ]; then
+              echo "Container failed during startup (status=$C_STATUS, restarts=$RESTART_COUNT); logs:" >&2
               docker logs --tail=100 apiaura-backend >&2 || true
               exit 1
             fi
