@@ -1,0 +1,227 @@
+name: Backend CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/apiaura/**'
+      - '.github/workflows/backend.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/apiaura/**'
+      - '.github/workflows/backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/apiaura
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: apiaura_test
+          POSTGRES_USER: apiaura
+          POSTGRES_PASSWORD: apiaura_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U apiaura -d apiaura_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      APPLICATION_NAME: ApiAura
+      DB_CONNECTION: postgresql
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_DATABASE: apiaura_test
+      DB_USERNAME: apiaura
+      DB_PASSWORD: apiaura_test_password
+      JPA_DDL_AUTO: validate
+      JPA_SHOW_SQL: 'false'
+      FLYWAY_ENABLED: 'true'
+      FLYWAY_BASELINE_ON_MIGRATE: 'false'
+      JWT_SECRET: ci-test-jwt-secret-key-at-least-32-characters
+      CORS_ALLOWED_ORIGINS: http://localhost:4200
+      MAIL_ENABLED: 'false'
+      MANAGEMENT_HEALTH_MAIL_ENABLED: 'false'
+      ADMIN_EMAIL: admin@apiaura.com
+      ADMIN_PASSWORD: CiTestPassword123!
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: backend/apiaura/pom.xml
+
+      - name: Run Maven tests
+        run: ./mvnw -B test
+
+  deploy:
+    name: Build ARM64 Image & Deploy to Private EC2
+    needs: test
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    env:
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY || 'apiaura' }}
+      EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up QEMU for ARM64
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push ARM64 image to ECR
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend/apiaura
+          file: ./backend/apiaura/Dockerfile
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy to private EC2 via SSM
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          AWS_REGION="$(printf '%s' "$AWS_REGION" | tr -d '[:space:]')"
+          ECR_REPOSITORY="$(printf '%s' "$ECR_REPOSITORY" | tr -d '[:space:]')"
+          EC2_INSTANCE_ID="$(printf '%s' "$EC2_INSTANCE_ID" | tr -d '[:space:]')"
+          : "${AWS_REGION:?AWS_REGION secret is not set}"
+          : "${ECR_REPOSITORY:?ECR_REPOSITORY is empty}"
+          : "${EC2_INSTANCE_ID:?EC2_INSTANCE_ID secret is not set}"
+
+          REMOTE_HEADER=$(cat <<EOF
+          set -euo pipefail
+          AWS_REGION='${AWS_REGION}'
+          REGISTRY='${REGISTRY}'
+          ECR_REPOSITORY='${ECR_REPOSITORY}'
+          IMAGE_TAG='${IMAGE_TAG}'
+          EOF
+          )
+
+          REMOTE_BODY=$(cat <<'EOF'
+          if [ ! -f /opt/apiaura/.env ]; then
+            echo "ERROR: Missing /opt/apiaura/.env on EC2 instance." >&2
+            exit 1
+          fi
+
+          mkdir -p /opt/apiaura/logs
+          chown -R 10001:10001 /opt/apiaura/logs
+
+          aws ecr get-login-password --region "$AWS_REGION" | \
+            docker login --username AWS --password-stdin "$REGISTRY"
+
+          docker pull "${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          docker stop apiaura-backend || true
+          docker rm apiaura-backend || true
+
+          docker run -d \
+            --name apiaura-backend \
+            --restart unless-stopped \
+            -p 8080:8080 \
+            -v /opt/apiaura/logs:/app/logs \
+            --env-file /opt/apiaura/.env \
+            -e SPRING_PROFILES_ACTIVE=prod \
+            -e FLYWAY_BASELINE_ON_MIGRATE=false \
+            -e JPA_DDL_AUTO=validate \
+            "${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/actuator/health >/dev/null 2>&1 || wget -qO- http://localhost:8080/actuator/health >/dev/null 2>&1; then
+              echo "Backend healthy after ${i} check(s)."
+              docker image prune -f
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "Backend failed health check; last container logs:" >&2
+          docker logs --tail=100 apiaura-backend >&2 || true
+          exit 1
+          EOF
+          )
+
+          REMOTE_SCRIPT="${REMOTE_HEADER}"$'\n'"${REMOTE_BODY}"
+
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$(jq -n --arg cmd "$REMOTE_SCRIPT" '{commands: [$cmd]}')" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "Dispatched SSM command: $COMMAND_ID"
+
+          STATUS="Pending"
+          for _ in $(seq 1 40); do
+            sleep 5
+            INVOCATION_JSON=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --output json 2>/dev/null || true)
+            if [ -z "$INVOCATION_JSON" ]; then
+              continue
+            fi
+            STATUS=$(printf '%s' "$INVOCATION_JSON" | jq -r '.Status')
+            case "$STATUS" in
+              Success)
+                printf '%s\n' "$INVOCATION_JSON" | jq -r '.StandardOutputContent'
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                printf '%s\n' "$INVOCATION_JSON" | jq -r '.StandardOutputContent'
+                printf '%s\n' "$INVOCATION_JSON" | jq -r '.StandardErrorContent' >&2
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "Timed out waiting for SSM command $COMMAND_ID (last status: $STATUS)" >&2
+          exit 1
