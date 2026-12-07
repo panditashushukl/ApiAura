@@ -138,7 +138,8 @@ jobs:
           : "${EC2_INSTANCE_ID:?EC2_INSTANCE_ID secret is not set}"
 
           REMOTE_HEADER=$(cat <<EOF
-          set -euo pipefail
+          set -eu
+          PATH="/usr/local/bin:/snap/bin:\$PATH"
           AWS_REGION='${AWS_REGION}'
           REGISTRY='${REGISTRY}'
           ECR_REPOSITORY='${ECR_REPOSITORY}'
@@ -155,8 +156,8 @@ jobs:
           mkdir -p /opt/apiaura/logs
           chown -R 10001:10001 /opt/apiaura/logs
 
-          aws ecr get-login-password --region "$AWS_REGION" | \
-            docker login --username AWS --password-stdin "$REGISTRY"
+          ECR_PASSWORD=$(aws ecr get-login-password --region "$AWS_REGION")
+          printf '%s\n' "$ECR_PASSWORD" | docker login --username AWS --password-stdin "$REGISTRY"
 
           docker pull "${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
           docker stop apiaura-backend || true
@@ -173,12 +174,14 @@ jobs:
             -e JPA_DDL_AUTO=validate \
             "${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
-          for i in $(seq 1 30); do
+          i=1
+          while [ "$i" -le 30 ]; do
             if curl -fsS http://localhost:8080/actuator/health >/dev/null 2>&1 || wget -qO- http://localhost:8080/actuator/health >/dev/null 2>&1; then
               echo "Backend healthy after ${i} check(s)."
               docker image prune -f
               exit 0
             fi
+            i=$((i + 1))
             sleep 5
           done
 
