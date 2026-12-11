@@ -125,6 +125,19 @@ security:
     # Default: 604800000 ms = 7 days.
     refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:604800000}
 
+    # Expected JWT issuer (iss) and audience (aud) claims.
+    issuer: ${JWT_ISSUER:apiaura}
+    audience: ${JWT_AUDIENCE:apiaura-api}
+
+    # Allowed clock skew in seconds when validating exp/nbf claims.
+    clock-skew-seconds: ${JWT_CLOCK_SKEW_SECONDS:30}
+
+    # HttpOnly cookie configuration for browser-based sessions.
+    access-token-cookie-name: ${JWT_ACCESS_COOKIE_NAME:accessToken}
+    refresh-token-cookie-name: ${JWT_REFRESH_COOKIE_NAME:refreshToken}
+    cookie-secure: ${JWT_COOKIE_SECURE:true}
+    cookie-same-site: ${JWT_COOKIE_SAME_SITE:Lax}
+
   # ----------------------------------------------------------
   # API EXECUTION SECURITY
   # ----------------------------------------------------------
@@ -232,7 +245,7 @@ logging:
     root: INFO
 
     # Logging level for ApiAura application packages.
-    com.apiaura.apiaura: INFO
+    com.shuklaji.apiaura: INFO
 
   # ----------------------------------------------------------
   # LOG FILE ROTATION AND RETENTION
