@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/requests/{requestId}/query-parameters")
+@RequestMapping("/requests/{requestId}/query-parameters")
 @RequiredArgsConstructor
 public class QueryParameterController {
 

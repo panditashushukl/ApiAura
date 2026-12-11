@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/environments/{environmentId}/variables")
+@RequestMapping("/environments/{environmentId}/variables")
 @RequiredArgsConstructor
 public class EnvironmentVariableController {
 

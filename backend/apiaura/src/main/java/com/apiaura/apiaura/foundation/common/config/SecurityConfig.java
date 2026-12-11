@@ -56,13 +56,13 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
 
                         .requestMatchers(
-                                "/api/v1/auth/**",
-                                "/api/v1/health",
+                                "/auth/**",
+                                "/health",
                                 "/actuator/health",
                                 "/error",
-                                "/api/v1/organizations/invitations/verify",
-                                "/api/v1/organizations/invitations/accept-and-register",
-                                "/api/v1/organizations/invitations/reject"
+                                "/organizations/invitations/verify",
+                                "/organizations/invitations/accept-and-register",
+                                "/organizations/invitations/reject"
                         ).permitAll()
 
                         .anyRequest()

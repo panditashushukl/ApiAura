@@ -19,7 +19,7 @@ import com.apiaura.apiaura.identity.user.dto.request.AdminResetPasswordRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
-@RequestMapping("/api/v1/users")
+@RequestMapping("/users")
 @RequiredArgsConstructor
 public class UserController {
 

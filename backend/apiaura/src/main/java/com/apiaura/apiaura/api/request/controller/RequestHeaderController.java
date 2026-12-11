@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/requests/{requestId}/headers")
+@RequestMapping("/requests/{requestId}/headers")
 @RequiredArgsConstructor
 public class RequestHeaderController {
 

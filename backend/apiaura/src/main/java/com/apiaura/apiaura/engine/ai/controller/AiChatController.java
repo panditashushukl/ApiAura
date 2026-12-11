@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/ai")
+@RequestMapping("/ai")
 public class AiChatController {
 
     private final AiChatService aiChatService;

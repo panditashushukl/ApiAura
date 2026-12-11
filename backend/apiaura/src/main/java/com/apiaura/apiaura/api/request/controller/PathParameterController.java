@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/requests/{requestId}/path-parameters")
+@RequestMapping("/requests/{requestId}/path-parameters")
 @RequiredArgsConstructor
 public class PathParameterController {
 

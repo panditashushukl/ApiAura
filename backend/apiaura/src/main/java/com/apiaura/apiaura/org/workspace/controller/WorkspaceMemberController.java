@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/workspaces/{workspaceId}/members")
+@RequestMapping("/workspaces/{workspaceId}/members")
 @RequiredArgsConstructor
 public class WorkspaceMemberController {
 
