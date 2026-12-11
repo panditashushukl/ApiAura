@@ -31,10 +31,3 @@ build/
 
 ### VS Code ###
 .vscode/
-
-### Common ###
-.env
-
-### Logs ###
-logs
-logs/*
