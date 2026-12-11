@@ -1,0 +1,250 @@
+
+# ============================================================
+# APPLICATION CONFIGURATION
+# ============================================================
+
+spring:
+  # Import environment variables from the local .env file.
+  # 'optional' means the application will start even if .env
+  # does not exist (provided required variables are available elsewhere).
+  config:
+    import: optional:file:.env[.properties]
+
+  # Application identification
+  application:
+    name: ${APPLICATION_NAME}
+
+  # ==========================================================
+  # DATABASE CONFIGURATION
+  # ==========================================================
+  datasource:
+    # JDBC connection URL constructed using environment variables.
+    # Example: jdbc:postgresql://localhost:5432/apiaura
+    url: jdbc:${DB_CONNECTION}://${DB_HOST}:${DB_PORT}/${DB_DATABASE}
+
+    # Database authentication credentials
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+    # JDBC driver class name.
+    # Example: org.postgresql.Driver
+    driver-class-name: org.${DB_CONNECTION}.Driver
+
+  # ==========================================================
+  # JPA / HIBERNATE CONFIGURATION
+  # ==========================================================
+  jpa:
+    hibernate:
+      # Database schema management strategy.
+      # validate: Validate schema without modifying it.
+      # update: Automatically update schema (not recommended for production).
+      # create: Drop and recreate schema.
+      # none: Disable Hibernate schema management.
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+
+    # Display generated SQL queries in application logs.
+    # Keep false in production to reduce log noise.
+    show-sql: ${JPA_SHOW_SQL:true}
+
+  # ==========================================================
+  # FLYWAY DATABASE MIGRATIONS
+  # ==========================================================
+  flyway:
+    # Enable or disable Flyway migration management.
+    enabled: ${FLYWAY_ENABLED:true}
+
+    # Location of SQL migration scripts.
+    # Example: db/migration/V7__create_users_table.sql
+    locations: classpath:db/migration
+
+    # Automatically baseline an existing non-empty database.
+    # Use carefully: this can affect migration initialization.
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:true}
+
+    # Version assigned to an existing database when baselining.
+    baseline-version: ${FLYWAY_BASELINE_VERSION:6}
+
+  # ==========================================================
+  # JACKSON JSON CONFIGURATION
+  # ==========================================================
+  jackson:
+    # Serialize and deserialize dates using UTC timezone.
+    time-zone: UTC
+
+  # ==========================================================
+  # SMTP EMAIL CONFIGURATION
+  # ==========================================================
+  mail:
+    # SMTP server hostname and port.
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:587}
+
+    # SMTP authentication credentials.
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+
+    properties:
+      mail:
+        smtp:
+          # Enable SMTP authentication.
+          auth: ${MAIL_SMTP_AUTH:false}
+
+          # Enable STARTTLS for encrypted SMTP communication.
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:false}
+
+          # SMTP connection timeout in milliseconds.
+          connectiontimeout: ${MAIL_CONNECTION_TIMEOUT:5000}
+
+          # SMTP read timeout in milliseconds.
+          timeout: ${MAIL_TIMEOUT:5000}
+
+          # SMTP write timeout in milliseconds.
+          writetimeout: ${MAIL_WRITE_TIMEOUT:5000}
+
+
+# ============================================================
+# SECURITY CONFIGURATION
+# ============================================================
+
+security:
+
+  # ----------------------------------------------------------
+  # JWT AUTHENTICATION
+  # ----------------------------------------------------------
+  jwt:
+    # Secret key used to sign and verify JWT tokens.
+    # Must be a strong, securely generated secret.
+    secret: ${JWT_SECRET}
+
+    # Access token expiration time in milliseconds.
+    # Default: 900000 ms = 15 minutes.
+    access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:900000}
+
+    # Refresh token expiration time in milliseconds.
+    # Default: 604800000 ms = 7 days.
+    refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:604800000}
+
+  # ----------------------------------------------------------
+  # API EXECUTION SECURITY
+  # ----------------------------------------------------------
+  execution:
+    # Allow API execution against local development endpoints.
+    # Set false in production unless explicitly required.
+    allow-local-development: ${API_EXECUTION_ALLOW_LOCAL_DEVELOPMENT:true}
+
+  # ----------------------------------------------------------
+  # SCRIPT EXECUTION SECURITY
+  # ----------------------------------------------------------
+  scripting:
+    # Maximum allowed execution time for user-defined scripts.
+    # Default: 1000 ms = 1 second.
+    max-execution-time-ms: ${SCRIPT_MAX_EXECUTION_TIME_MS:1000}
+
+  # ----------------------------------------------------------
+  # AI CONFIGURATION (GOOGLE GEMINI)
+  # ----------------------------------------------------------
+  ai:
+    gemini:
+      # Gemini API key.
+      api-key: ${GEMINI_API_KEY:}
+
+      # Gemini model identifier.
+      model: ${GEMINI_MODEL:gemini-flash-latest}
+
+  # ----------------------------------------------------------
+  # CORS CONFIGURATION
+  # ----------------------------------------------------------
+  cors:
+    # Comma-separated list of allowed frontend origins.
+    # Example: http://localhost:4200,https://app.apiaura.com
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+
+  # ----------------------------------------------------------
+  # DEFAULT ADMIN CONFIGURATION
+  # ----------------------------------------------------------
+  admin:
+    # Initial administrator account credentials.
+    # Used by application initialization/seeding logic.
+    email: ${ADMIN_EMAIL}
+    password: ${ADMIN_PASSWORD}
+    name: ${ADMIN_NAME:System Admin}
+
+    # Default administrator role information.
+    role-code: ${ADMIN_ROLE_CODE:ADMIN}
+    role-name: ${ADMIN_ROLE_NAME:Administrator}
+
+
+# ============================================================
+# EMBEDDED SERVER CONFIGURATION
+# ============================================================
+
+server:
+  servlet:
+    # Base URL prefix for all backend REST API endpoints.
+    # Example: http://localhost:8080/api/v1/workspaces
+    context-path: /api/v1
+
+
+# ============================================================
+# APPLICATION-SPECIFIC CONFIGURATION
+# ============================================================
+
+app:
+
+  # ----------------------------------------------------------
+  # EMAIL SETTINGS
+  # ----------------------------------------------------------
+  mail:
+    # Default sender email address.
+    from: ${MAIL_FROM:no-reply@apiaura.com}
+
+    # Enable or disable application email functionality.
+    enabled: ${MAIL_ENABLED:true}
+
+  # ----------------------------------------------------------
+  # FRONTEND CONFIGURATION
+  # ----------------------------------------------------------
+  frontend:
+    # Frontend base URL.
+    # Used for links in emails, password resets, and redirects.
+    url: ${FRONTEND_URL:http://localhost:4200}
+
+
+# ============================================================
+# LOGGING CONFIGURATION
+# ============================================================
+
+logging:
+
+  # ----------------------------------------------------------
+  # LOG FILE STORAGE
+  # ----------------------------------------------------------
+  file:
+    # Directory where application log files are stored.
+    path: ${LOG_PATH:logs}
+
+  # ----------------------------------------------------------
+  # LOGGING LEVELS
+  # ----------------------------------------------------------
+  level:
+    # Default logging level for the entire application.
+    root: INFO
+
+    # Logging level for ApiAura application packages.
+    com.apiaura.apiaura: INFO
+
+  # ----------------------------------------------------------
+  # LOG FILE ROTATION AND RETENTION
+  # ----------------------------------------------------------
+  logback:
+    rollingpolicy:
+
+      # Maximum size of an individual log file.
+      max-file-size: ${LOG_FILE_MAX_SIZE:10MB}
+
+      # Number of historical log files to retain.
+      max-history: ${LOG_FILE_MAX_HISTORY:30}
+
+      # Maximum combined size of archived log files.
+      total-size-cap: ${LOG_FILE_TOTAL_SIZE_CAP:3GB}
