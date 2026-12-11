@@ -18,6 +18,7 @@ import com.shuklaji.apiaura.role.repository.RoleRepository;
 import com.shuklaji.apiaura.user.entity.User;
 import com.shuklaji.apiaura.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,6 +59,20 @@ class UsersRbacRepositoryIntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @BeforeEach
+    void isolateTestTransactionState() {
+        // Isolate each rolled-back @Transactional test even when local Postgres already contains bootstrapped data.
+        memberRoleRepository.deleteAllInBatch();
+        rolePermissionRepository.deleteAllInBatch();
+        organizationMemberRepository.deleteAllInBatch();
+        organizationRepository.deleteAllInBatch();
+        roleRepository.deleteAllInBatch();
+        permissionRepository.deleteAllInBatch();
+        userRepository.deleteAllInBatch();
+        entityManager.flush();
+        entityManager.clear();
+    }
 
     @Test
     void shouldPersistAndQueryFullMultiTenantRbacGraph() {

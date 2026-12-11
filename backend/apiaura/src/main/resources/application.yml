@@ -177,15 +177,22 @@ security:
   # DEFAULT ADMIN CONFIGURATION
   # ----------------------------------------------------------
   admin:
+    # Automatically seed default permissions, system roles, platform organization, and Super Admin on startup.
+    auto-seed: ${ADMIN_AUTO_SEED:true}
+
     # Initial administrator account credentials.
     # Used by application initialization/seeding logic.
-    email: ${ADMIN_EMAIL}
-    password: ${ADMIN_PASSWORD}
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
     name: ${ADMIN_NAME:System Admin}
 
     # Default administrator role information.
     role-code: ${ADMIN_ROLE_CODE:ADMIN}
     role-name: ${ADMIN_ROLE_NAME:Administrator}
+
+    # Default platform organization provisioned for the initial Super Admin.
+    organization-name: ${ADMIN_ORGANIZATION_NAME:ApiAura}
+    organization-slug: ${ADMIN_ORGANIZATION_SLUG:apiaura}
 
 
 # ============================================================
