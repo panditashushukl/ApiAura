@@ -66,15 +66,16 @@ class ContextPathRoutingTest {
         );
         assertThat(loginResponse.statusCode()).isEqualTo(400);
 
-        // Public invitation verify endpoint should reach controller (400 missing token) instead of 401
+        // Public invitation verify endpoint should reach controller (200 with valid=false) instead of 401
         HttpResponse<String> verifyResponse = httpClient.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create("http://localhost:" + port + "/api/v1/organizations/invitations/verify"))
+                        .uri(URI.create("http://localhost:" + port + "/api/v1/organizations/invitations/verify?token=invalid-token"))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString()
         );
-        assertThat(verifyResponse.statusCode()).isEqualTo(400);
+        assertThat(verifyResponse.statusCode()).isEqualTo(200);
+        assertThat(verifyResponse.body()).contains("\"valid\":false");
 
         // Protected endpoint should require authentication (401)
         HttpResponse<String> protectedResponse = httpClient.send(
@@ -97,7 +98,7 @@ class ContextPathRoutingTest {
         );
         assertThat(oldDoublePrefixResponse.statusCode()).isEqualTo(401);
 
-        // Check where actuator health is served under context-path
+        // Actuator health should be accessible under context-path without auth (200 UP or 503 DOWN if mail/deps offline)
         HttpResponse<String> actuatorResponse = httpClient.send(
                 HttpRequest.newBuilder()
                         .uri(URI.create("http://localhost:" + port + "/api/v1/actuator/health"))
@@ -105,6 +106,7 @@ class ContextPathRoutingTest {
                         .build(),
                 HttpResponse.BodyHandlers.ofString()
         );
-        assertThat(actuatorResponse.statusCode()).isEqualTo(200);
+        assertThat(actuatorResponse.statusCode()).isIn(200, 503);
+        assertThat(actuatorResponse.body()).contains("\"status\"");
     }
 }
