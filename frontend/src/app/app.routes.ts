@@ -44,6 +44,14 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'workflows',
+    loadComponent: () =>
+      import('./pages/workflows/workflows-page.component').then(
+        (m) => m.WorkflowsPageComponent,
+      ),
+    canActivate: [authGuard],
+  },
+  {
     path: 'admin',
     loadComponent: () => import('./pages/admin/admin').then((m) => m.AdminComponent),
     canActivate: [adminGuard],

@@ -11,9 +11,11 @@ import {
   CreateProjectPayload,
   CreateScriptPayload,
   CreateTestCasePayload,
+  CreateWorkflowPayload,
   EnvironmentDto,
   ExecuteHttpPayload,
   ExecuteSavedApiPayload,
+  ExecuteWorkflowPayload,
   FolderDto,
   HttpExecutionResponse,
   ProjectDto,
@@ -26,6 +28,9 @@ import {
   UpdateProjectPayload,
   UpdateScriptPayload,
   UpdateTestCasePayload,
+  UpdateWorkflowPayload,
+  WorkflowDto,
+  WorkflowExecutionResponse,
 } from '../models/workspace.models';
 
 @Injectable({
@@ -242,6 +247,52 @@ export class WorkspaceService {
     return this.http
       .post<ApiResponse<HttpExecutionResponse>>(
         `${this.baseUrl}/executions/apis/${apiId}`,
+        payload ?? {},
+        { withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  // Workflows
+  getWorkflowsByProject(projectId: string): Observable<WorkflowDto[]> {
+    return this.http
+      .get<ApiResponse<WorkflowDto[]>>(`${this.baseUrl}/workflows/project/${projectId}`, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  createWorkflow(payload: CreateWorkflowPayload): Observable<WorkflowDto> {
+    return this.http
+      .post<ApiResponse<WorkflowDto>>(`${this.baseUrl}/workflows`, payload, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  updateWorkflow(workflowId: string, payload: UpdateWorkflowPayload): Observable<WorkflowDto> {
+    return this.http
+      .patch<ApiResponse<WorkflowDto>>(`${this.baseUrl}/workflows/${workflowId}`, payload, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  deleteWorkflow(workflowId: string): Observable<void> {
+    return this.http
+      .delete<ApiResponse<void>>(`${this.baseUrl}/workflows/${workflowId}`, {
+        withCredentials: true,
+      })
+      .pipe(map(() => undefined));
+  }
+
+  executeWorkflow(
+    workflowId: string,
+    payload?: ExecuteWorkflowPayload,
+  ): Observable<WorkflowExecutionResponse> {
+    return this.http
+      .post<ApiResponse<WorkflowExecutionResponse>>(
+        `${this.baseUrl}/workflows/${workflowId}/execute`,
         payload ?? {},
         { withCredentials: true },
       )

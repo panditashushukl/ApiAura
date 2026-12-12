@@ -220,3 +220,98 @@ export interface KeyValuePair {
   value: string;
   enabled: boolean;
 }
+
+export interface WorkflowStepPayload {
+  apiId: string;
+  stepOrder?: number;
+  enabled?: boolean;
+  delayMs?: number;
+  expectedStatus?: number | null;
+  extractVariables?: Record<string, string>;
+  headerOverrides?: Record<string, string>;
+  queryParamOverrides?: Record<string, string>;
+  bodyOverride?: string;
+  continueOnError?: boolean;
+}
+
+export interface WorkflowStepDto {
+  id: string;
+  apiId: string;
+  apiName: string;
+  apiMethod: HttpMethod;
+  apiUrl: string;
+  stepOrder: number;
+  enabled: boolean;
+  delayMs: number;
+  expectedStatus?: number | null;
+  extractVariables?: Record<string, string> | null;
+  headerOverrides?: Record<string, string> | null;
+  queryParamOverrides?: Record<string, string> | null;
+  bodyOverride?: string | null;
+  continueOnError: boolean;
+}
+
+export interface WorkflowDto {
+  id: string;
+  projectId: string;
+  environmentId?: string | null;
+  name: string;
+  description?: string | null;
+  stopOnFailure: boolean;
+  createdBy?: string | null;
+  steps: WorkflowStepDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateWorkflowPayload {
+  projectId: string;
+  environmentId?: string | null;
+  name: string;
+  description?: string;
+  stopOnFailure?: boolean;
+  steps: WorkflowStepPayload[];
+}
+
+export interface UpdateWorkflowPayload {
+  environmentId?: string | null;
+  name?: string;
+  description?: string;
+  stopOnFailure?: boolean;
+  steps?: WorkflowStepPayload[];
+}
+
+export interface ExecuteWorkflowPayload {
+  environmentId?: string | null;
+  stopOnFailure?: boolean;
+}
+
+export interface WorkflowStepExecutionResult {
+  stepId: string;
+  stepOrder: number;
+  apiId: string;
+  apiName: string;
+  method: HttpMethod;
+  resolvedUrl: string;
+  passed: boolean;
+  statusCode?: number | null;
+  expectedStatus?: number | null;
+  durationMs: number;
+  sizeBytes: number;
+  extractedVariables?: Record<string, unknown> | null;
+  responseBody?: string | null;
+  error?: string | null;
+}
+
+export interface WorkflowExecutionResponse {
+  workflowId: string;
+  workflowName: string;
+  success: boolean;
+  totalSteps: number;
+  executedSteps: number;
+  passedSteps: number;
+  failedSteps: number;
+  totalDurationMs: number;
+  finalVariables: Record<string, unknown>;
+  stepResults: WorkflowStepExecutionResult[];
+}

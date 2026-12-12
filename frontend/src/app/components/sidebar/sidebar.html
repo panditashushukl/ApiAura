@@ -24,6 +24,26 @@
           <span class="truncate flex-1">API Workbench</span>
         </a>
         <a
+          routerLink="/workflows"
+          routerLinkActive="bg-bhagwa-500/15 text-bhagwa border-bhagwa-500/30 font-bold shadow-xs"
+          class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-main hover:bg-subtle border border-transparent transition-all group"
+          id="sidebar-workflows-link"
+        >
+          <div class="w-7 h-7 rounded-lg bg-bhagwa-500/10 text-bhagwa flex items-center justify-center shrink-0 group-hover:bg-bhagwa-500/20 transition-colors">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <span class="truncate flex-1">Workflows</span>
+        </a>
+      </div>
+
+      <!-- Management (CRUD) Section: Separate group outside Workspace -->
+      <div class="space-y-1">
+        <p class="px-3 text-[10px] font-extrabold uppercase tracking-wider text-muted mb-1.5">
+          Management
+        </p>
+        <a
           routerLink="/projects"
           routerLinkActive="bg-bhagwa-500/15 text-bhagwa border-bhagwa-500/30 font-bold shadow-xs"
           class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-secondary hover:text-main hover:bg-subtle border border-transparent transition-all group"

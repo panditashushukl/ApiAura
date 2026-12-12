@@ -79,6 +79,18 @@ public class HttpExecutionServiceImpl implements HttpExecutionService {
         ExecuteSavedApiRequest effectiveReq = request != null ? request : new ExecuteSavedApiRequest();
 
         Map<String, Object> variables = resolveEnvironmentVariables(project.getId(), effectiveReq.getEnvironmentId());
+        return executeApiWithVariables(api, variables, effectiveReq);
+    }
+
+    @Override
+    public HttpExecutionResponse executeApiWithVariables(
+            ApiEndpoint api,
+            Map<String, Object> runtimeVariables,
+            ExecuteSavedApiRequest overrides
+    ) {
+        Project project = api.getFolder().getProject();
+        ExecuteSavedApiRequest effectiveReq = overrides != null ? overrides : new ExecuteSavedApiRequest();
+        Map<String, Object> variables = runtimeVariables != null ? runtimeVariables : Collections.emptyMap();
 
         String rawUrl = api.getUrl();
         if (rawUrl.startsWith("/") && project.getBaseUrl() != null && !project.getBaseUrl().isBlank()) {

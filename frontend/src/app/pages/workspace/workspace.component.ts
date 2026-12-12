@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LogoComponent } from '../../components/logo/logo';
 import {
@@ -86,6 +86,7 @@ export class WorkspaceComponent implements OnInit {
   readonly isSending = signal<boolean>(false);
   readonly executionResponse = signal<HttpExecutionResponse | null>(null);
   readonly activeResponseTab = signal<ResponseTab>('body');
+  readonly isFullScreen = signal<boolean>(false);
 
   // UI Feedback & Modals
   readonly statusMessage = signal<string | null>(null);
@@ -156,6 +157,17 @@ export class WorkspaceComponent implements OnInit {
     if (this.authService.isAuthenticated()) {
       this.loadProjects();
     }
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscapeKey(): void {
+    if (this.isFullScreen()) {
+      this.isFullScreen.set(false);
+    }
+  }
+
+  toggleFullScreen(): void {
+    this.isFullScreen.update((v) => !v);
   }
 
   loadProjects(): void {
