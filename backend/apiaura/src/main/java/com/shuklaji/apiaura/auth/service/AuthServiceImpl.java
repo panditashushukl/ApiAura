@@ -18,7 +18,10 @@ import com.shuklaji.apiaura.common.security.JwtService;
 import com.shuklaji.apiaura.common.security.JwtValidationException;
 import com.shuklaji.apiaura.common.security.TokenRevocationValidator;
 import com.shuklaji.apiaura.organization.dto.request.CreateOrganizationRequest;
+import com.shuklaji.apiaura.organization.dto.response.OrganizationResponse;
 import com.shuklaji.apiaura.organization.service.OrganizationService;
+import com.shuklaji.apiaura.project.dto.request.CreateProjectRequest;
+import com.shuklaji.apiaura.project.service.ProjectService;
 import com.shuklaji.apiaura.user.dto.response.UserResponse;
 import com.shuklaji.apiaura.user.entity.User;
 import com.shuklaji.apiaura.user.repository.UserRepository;
@@ -59,6 +62,7 @@ public class AuthServiceImpl implements AuthService {
     private final TokenRevocationValidator tokenRevocationValidator;
     private final UserResponseMapper userResponseMapper;
     private final OrganizationService organizationService;
+    private final ProjectService projectService;
     private final AuthTokenCrypto authTokenCrypto;
     private final AuthEmailService authEmailService;
     private final Clock clock;
@@ -78,6 +82,7 @@ public class AuthServiceImpl implements AuthService {
             TokenRevocationValidator tokenRevocationValidator,
             UserResponseMapper userResponseMapper,
             OrganizationService organizationService,
+            ProjectService projectService,
             AuthTokenCrypto authTokenCrypto,
             AuthEmailService authEmailService
     ) {
@@ -92,6 +97,7 @@ public class AuthServiceImpl implements AuthService {
                 tokenRevocationValidator,
                 userResponseMapper,
                 organizationService,
+                projectService,
                 authTokenCrypto,
                 authEmailService,
                 Clock.systemUTC()
@@ -113,6 +119,40 @@ public class AuthServiceImpl implements AuthService {
             AuthEmailService authEmailService,
             Clock clock
     ) {
+        this(
+                userRepository,
+                refreshTokenRepository,
+                passwordResetTokenRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtService,
+                jwtProperties,
+                tokenRevocationValidator,
+                userResponseMapper,
+                organizationService,
+                null,
+                authTokenCrypto,
+                authEmailService,
+                clock
+        );
+    }
+
+    public AuthServiceImpl(
+            UserRepository userRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtService jwtService,
+            JwtProperties jwtProperties,
+            TokenRevocationValidator tokenRevocationValidator,
+            UserResponseMapper userResponseMapper,
+            OrganizationService organizationService,
+            ProjectService projectService,
+            AuthTokenCrypto authTokenCrypto,
+            AuthEmailService authEmailService,
+            Clock clock
+    ) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -123,6 +163,7 @@ public class AuthServiceImpl implements AuthService {
         this.tokenRevocationValidator = tokenRevocationValidator;
         this.userResponseMapper = userResponseMapper;
         this.organizationService = organizationService;
+        this.projectService = projectService;
         this.authTokenCrypto = authTokenCrypto;
         this.authEmailService = authEmailService;
         this.clock = clock;
@@ -147,11 +188,25 @@ public class AuthServiceImpl implements AuthService {
         user.setLastLoginAt(now);
         user = userRepository.save(user);
 
+        CreateOrganizationRequest orgRequest = new CreateOrganizationRequest();
         if (StringUtils.hasText(request.getOrganizationName())) {
-            CreateOrganizationRequest orgRequest = new CreateOrganizationRequest();
             orgRequest.setName(request.getOrganizationName().trim());
             orgRequest.setSlug(resolveSlug(request.getOrganizationSlug(), request.getOrganizationName()));
-            organizationService.create(user.getId(), orgRequest);
+        } else {
+            String defaultOrgName = user.getName() + "'s Organization";
+            orgRequest.setName(defaultOrgName);
+            orgRequest.setSlug(resolveUserScopedSlug(user.getName(), user.getId()));
+        }
+        OrganizationResponse createdOrg = organizationService.create(user.getId(), orgRequest);
+
+        if (projectService != null) {
+            CreateProjectRequest projectRequest = new CreateProjectRequest();
+            projectRequest.setName(user.getName() + "'s Default Project");
+            projectRequest.setDescription("Default API workspace project");
+            if (createdOrg != null) {
+                projectRequest.setOrganizationId(createdOrg.getId());
+            }
+            projectService.create(user.getId(), projectRequest);
         }
 
         return issueSession(user);
@@ -368,6 +423,12 @@ public class AuthServiceImpl implements AuthService {
             sanitized = "org-" + UUID.randomUUID().toString().substring(0, 8);
         }
         return sanitized;
+    }
+
+    private String resolveUserScopedSlug(String userName, UUID userId) {
+        String base = resolveSlug(null, userName);
+        String suffix = userId != null ? userId.toString().substring(0, 8) : UUID.randomUUID().toString().substring(0, 8);
+        return base + "-" + suffix;
     }
 
     private String normalizeEmail(String email) {

@@ -4,6 +4,46 @@ import { authGuard } from './core/guards/auth.guard';
 
 export const routes: Routes = [
   {
+    path: '',
+    loadComponent: () =>
+      import('./pages/workspace/workspace.component').then((m) => m.WorkspaceComponent),
+  },
+  {
+    path: 'workspace',
+    redirectTo: '',
+    pathMatch: 'full',
+  },
+  {
+    path: 'projects',
+    loadComponent: () =>
+      import('./pages/projects/projects-page.component').then((m) => m.ProjectsPageComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'environments',
+    loadComponent: () =>
+      import('./pages/environments/environments-page.component').then(
+        (m) => m.EnvironmentsPageComponent,
+      ),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'collections',
+    loadComponent: () =>
+      import('./pages/collections/collections-page.component').then(
+        (m) => m.CollectionsPageComponent,
+      ),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'test-cases',
+    loadComponent: () =>
+      import('./pages/test-cases/test-cases-page.component').then(
+        (m) => m.TestCasesPageComponent,
+      ),
+    canActivate: [authGuard],
+  },
+  {
     path: 'admin',
     loadComponent: () => import('./pages/admin/admin').then((m) => m.AdminComponent),
     canActivate: [adminGuard],

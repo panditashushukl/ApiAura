@@ -16,7 +16,11 @@ import com.shuklaji.apiaura.common.exception.UnauthorizedException;
 import com.shuklaji.apiaura.common.security.InMemoryTokenRevocationStore;
 import com.shuklaji.apiaura.common.security.JwtClaimsPayload;
 import com.shuklaji.apiaura.common.security.JwtService;
+import com.shuklaji.apiaura.organization.dto.request.CreateOrganizationRequest;
+import com.shuklaji.apiaura.organization.dto.response.OrganizationResponse;
 import com.shuklaji.apiaura.organization.service.OrganizationService;
+import com.shuklaji.apiaura.project.dto.request.CreateProjectRequest;
+import com.shuklaji.apiaura.project.service.ProjectService;
 import com.shuklaji.apiaura.user.dto.response.UserResponse;
 import com.shuklaji.apiaura.user.entity.User;
 import com.shuklaji.apiaura.user.repository.UserRepository;
@@ -66,6 +70,8 @@ class AuthServiceImplTest {
     @Mock
     private OrganizationService organizationService;
     @Mock
+    private ProjectService projectService;
+    @Mock
     private AuthEmailService authEmailService;
 
     private JwtProperties jwtProperties;
@@ -98,6 +104,7 @@ class AuthServiceImplTest {
                 revocationStore,
                 userResponseMapper,
                 organizationService,
+                projectService,
                 authTokenCrypto,
                 authEmailService,
                 fixedClock
@@ -129,6 +136,10 @@ class AuthServiceImplTest {
                         .build()
         );
 
+        UUID orgId = UUID.randomUUID();
+        when(organizationService.create(eq(userId), any(CreateOrganizationRequest.class)))
+                .thenReturn(OrganizationResponse.builder().id(orgId).name("Dev User's Organization").build());
+
         AuthResponse response = authService.register(req);
 
         assertThat(response.getAccessToken()).isNotBlank();
@@ -136,6 +147,16 @@ class AuthServiceImplTest {
         assertThat(response.getExpiresIn()).isEqualTo(900L);
         assertThat(response.getUser().getEmail()).isEqualTo("dev@apiaura.test");
         assertThat(jwtService.extractUserId(response.getAccessToken())).isEqualTo(userId);
+
+        ArgumentCaptor<CreateOrganizationRequest> orgCaptor = ArgumentCaptor.forClass(CreateOrganizationRequest.class);
+        verify(organizationService).create(eq(userId), orgCaptor.capture());
+        assertThat(orgCaptor.getValue().getName()).isEqualTo("Dev User's Organization");
+        assertThat(orgCaptor.getValue().getSlug()).startsWith("dev-user-");
+
+        ArgumentCaptor<CreateProjectRequest> projectCaptor = ArgumentCaptor.forClass(CreateProjectRequest.class);
+        verify(projectService).create(eq(userId), projectCaptor.capture());
+        assertThat(projectCaptor.getValue().getName()).isEqualTo("Dev User's Default Project");
+        assertThat(projectCaptor.getValue().getOrganizationId()).isEqualTo(orgId);
 
         ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
         verify(refreshTokenRepository).save(tokenCaptor.capture());
