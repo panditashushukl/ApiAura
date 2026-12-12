@@ -140,6 +140,32 @@ describe('ProfileComponent', () => {
     expect(component.newOrgName()).toBe('');
   });
 
+  it('should include extended company metadata when filled in profile org creation form', () => {
+    const newOrg = { id: 'org-ext', name: 'Vertex Systems', slug: 'vertex-systems' };
+    const createOrgSpy = vi.spyOn(authService, 'createOrganization').mockReturnValue(of(newOrg));
+
+    component.newOrgName.set('Vertex Systems');
+    component.newOrgSlug.set('vertex-systems');
+    component.newOrgLegalName.set('Vertex Systems Pvt. Ltd.');
+    component.newOrgIndustry.set('Cloud Infrastructure');
+    component.newOrgEmail.set('team@vertex.io');
+    component.newOrgCity.set('Bengaluru');
+    component.newOrgCountry.set('India');
+    component.submitCreateOrg();
+
+    expect(createOrgSpy).toHaveBeenCalledWith({
+      name: 'Vertex Systems',
+      slug: 'vertex-systems',
+      legalName: 'Vertex Systems Pvt. Ltd.',
+      industry: 'Cloud Infrastructure',
+      email: 'team@vertex.io',
+      city: 'Bengaluru',
+      country: 'India',
+    });
+    expect(component.newOrgLegalName()).toBe('');
+    expect(component.showExtendedOrgDetails()).toBe(false);
+  });
+
   it('should switch active organisation', () => {
     const targetOrg = { id: 'org-2', name: 'Secondary Corp', slug: 'secondary-corp' };
     const switchSpy = vi.spyOn(authService, 'switchOrganization').mockReturnValue(of({ ...mockUser, organizationId: 'org-2' }));

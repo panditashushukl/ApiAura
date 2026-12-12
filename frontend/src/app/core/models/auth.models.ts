@@ -9,6 +9,12 @@ export interface UserOrganizationInfo {
   id: string;
   name: string;
   slug: string;
+  status?: string;
+  industry?: string;
+  description?: string;
+  city?: string;
+  country?: string;
+  logoUrl?: string;
 }
 
 export interface UserProfile {

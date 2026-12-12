@@ -26,6 +26,7 @@ export class AdminLayoutComponent {
   readonly userStatusFilter = model<string>('ALL');
   readonly roleTypeFilter = model<string>('ALL');
   readonly permissionResourceFilter = model<string>('ALL');
+  readonly orgStatusFilter = model<string>('ALL');
 
   readonly usersCount = input<number>(0);
   readonly rolesCount = input<number>(0);
@@ -51,7 +52,7 @@ export class AdminLayoutComponent {
       case 'permissions':
         return 'Filter permissions by code or resource...';
       case 'organizations':
-        return 'Filter organisations by name or slug...';
+        return 'Filter organisations by name, slug, legal name, industry, or email...';
     }
   });
 
@@ -86,6 +87,11 @@ export class AdminLayoutComponent {
   onPermissionResourceChange(event: Event): void {
     const val = (event.target as HTMLSelectElement).value;
     this.permissionResourceFilter.set(val);
+  }
+
+  onOrgStatusChange(event: Event): void {
+    const val = (event.target as HTMLSelectElement).value;
+    this.orgStatusFilter.set(val);
   }
 }
 

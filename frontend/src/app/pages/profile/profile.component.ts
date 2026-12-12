@@ -4,6 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { UserOrganizationInfo } from '../../core/models/auth.models';
+import { CreateOrganizationPayload } from '../../core/models/admin.models';
+import {
+  getEntityStatusBadgeClass,
+  getSafeHttpUrl,
+  slugifyOrganizationName,
+} from '../admin/shared/admin-resource-helper';
 
 export type ProfileTab = 'general' | 'security' | 'organisations';
 
@@ -53,8 +59,26 @@ export class ProfileComponent implements OnInit {
 
   // Organisation Creation State
   readonly showCreateOrgModal = signal<boolean>(false);
+  readonly showExtendedOrgDetails = signal<boolean>(false);
   readonly newOrgName = signal<string>('');
   readonly newOrgSlug = signal<string>('');
+  readonly newOrgLegalName = signal<string>('');
+  readonly newOrgIndustry = signal<string>('');
+  readonly newOrgCompanySize = signal<string>('');
+  readonly newOrgTimezone = signal<string>('');
+  readonly newOrgDescription = signal<string>('');
+  readonly newOrgEmail = signal<string>('');
+  readonly newOrgPhone = signal<string>('');
+  readonly newOrgWebsiteUrl = signal<string>('');
+  readonly newOrgLogoUrl = signal<string>('');
+  readonly newOrgTaxId = signal<string>('');
+  readonly newOrgRegistrationNumber = signal<string>('');
+  readonly newOrgAddressLine1 = signal<string>('');
+  readonly newOrgAddressLine2 = signal<string>('');
+  readonly newOrgCity = signal<string>('');
+  readonly newOrgState = signal<string>('');
+  readonly newOrgPostalCode = signal<string>('');
+  readonly newOrgCountry = signal<string>('');
   readonly isCreatingOrg = signal<boolean>(false);
   readonly orgFeedback = signal<string | null>(null);
   readonly orgError = signal<string | null>(null);
@@ -223,23 +247,84 @@ export class ProfileComponent implements OnInit {
       return;
     }
 
+    const payload: CreateOrganizationPayload = { name, slug };
+    const optionalFields: Array<[keyof CreateOrganizationPayload, string]> = [
+      ['legalName', this.newOrgLegalName()],
+      ['industry', this.newOrgIndustry()],
+      ['companySize', this.newOrgCompanySize()],
+      ['timezone', this.newOrgTimezone()],
+      ['description', this.newOrgDescription()],
+      ['email', this.newOrgEmail()],
+      ['phone', this.newOrgPhone()],
+      ['websiteUrl', this.newOrgWebsiteUrl()],
+      ['logoUrl', this.newOrgLogoUrl()],
+      ['taxId', this.newOrgTaxId()],
+      ['registrationNumber', this.newOrgRegistrationNumber()],
+      ['addressLine1', this.newOrgAddressLine1()],
+      ['addressLine2', this.newOrgAddressLine2()],
+      ['city', this.newOrgCity()],
+      ['state', this.newOrgState()],
+      ['postalCode', this.newOrgPostalCode()],
+      ['country', this.newOrgCountry()],
+    ];
+    for (const [key, rawValue] of optionalFields) {
+      const trimmed = rawValue.trim();
+      if (trimmed) {
+        (payload as unknown as Record<string, string>)[key] = trimmed;
+      }
+    }
+
     this.isCreatingOrg.set(true);
     this.orgFeedback.set(null);
     this.orgError.set(null);
 
-    this.authService.createOrganization({ name, slug }).subscribe({
-      next: (createdOrg) => {
+    this.authService.createOrganization(payload).subscribe({
+      next: () => {
         this.isCreatingOrg.set(false);
         this.orgFeedback.set(`Organisation "${name}" created! You are now the Administrator.`);
-        this.newOrgName.set('');
-        this.newOrgSlug.set('');
-        this.showCreateOrgModal.set(false);
+        this.resetCreateOrgForm();
       },
       error: (err) => {
         this.isCreatingOrg.set(false);
         this.orgError.set(err.message || 'Failed to create organisation.');
       },
     });
+  }
+
+  getOrgStatusBadgeClass(status?: string): string {
+    return getEntityStatusBadgeClass(status);
+  }
+
+  getSafeOrgLogo(org: UserOrganizationInfo): string | null {
+    return getSafeHttpUrl(org.logoUrl);
+  }
+
+  formatOrgLocation(org: UserOrganizationInfo): string {
+    return [org.city, org.country].filter(Boolean).join(', ');
+  }
+
+  private resetCreateOrgForm(): void {
+    this.newOrgName.set('');
+    this.newOrgSlug.set('');
+    this.newOrgLegalName.set('');
+    this.newOrgIndustry.set('');
+    this.newOrgCompanySize.set('');
+    this.newOrgTimezone.set('');
+    this.newOrgDescription.set('');
+    this.newOrgEmail.set('');
+    this.newOrgPhone.set('');
+    this.newOrgWebsiteUrl.set('');
+    this.newOrgLogoUrl.set('');
+    this.newOrgTaxId.set('');
+    this.newOrgRegistrationNumber.set('');
+    this.newOrgAddressLine1.set('');
+    this.newOrgAddressLine2.set('');
+    this.newOrgCity.set('');
+    this.newOrgState.set('');
+    this.newOrgPostalCode.set('');
+    this.newOrgCountry.set('');
+    this.showCreateOrgModal.set(false);
+    this.showExtendedOrgDetails.set(false);
   }
 
   switchActiveOrg(org: UserOrganizationInfo): void {
@@ -251,12 +336,7 @@ export class ProfileComponent implements OnInit {
   }
 
   private slugify(text: string): string {
-    return text
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9\s-]/g, '')
-      .replace(/[\s-]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+    return slugifyOrganizationName(text);
   }
 }
 

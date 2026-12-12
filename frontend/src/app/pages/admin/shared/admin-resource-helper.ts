@@ -203,3 +203,45 @@ export function getUserOrganizations(
   return [];
 }
 
+/**
+ * Returns WCAG-compliant semantic badge classes for organization or member statuses.
+ */
+export function getEntityStatusBadgeClass(status?: string): string {
+  switch ((status || 'ACTIVE').toUpperCase()) {
+    case 'ACTIVE':
+      return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+    case 'PENDING':
+      return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25';
+    case 'SUSPENDED':
+      return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
+    case 'INACTIVE':
+    case 'ARCHIVED':
+    default:
+      return 'bg-subtle text-muted border-app';
+  }
+}
+
+/**
+ * Validates that an external URL uses HTTP or HTTPS before binding to links or image sources.
+ */
+export function getSafeHttpUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+/**
+ * Converts a display name into a backend-safe alphanumeric-and-hyphen slug.
+ */
+export function slugifyOrganizationName(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/[\s-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+

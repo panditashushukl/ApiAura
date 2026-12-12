@@ -12,6 +12,7 @@ import {
   UserOrganizationInfo,
   UserProfile,
 } from '../models/auth.models';
+import { CreateOrganizationPayload } from '../models/admin.models';
 
 @Injectable({
   providedIn: 'root',
@@ -268,11 +269,20 @@ export class AuthService {
       })
       .pipe(
         map((response) => {
-          const orgs = (response?.data || []).map((o) => ({
-            id: o.id,
-            name: o.name,
-            slug: o.slug,
-          }));
+          const orgs = (response?.data || []).map((o) => {
+            const info: UserOrganizationInfo = {
+              id: o.id,
+              name: o.name,
+              slug: o.slug,
+            };
+            if (o.status) info.status = o.status;
+            if (o.industry) info.industry = o.industry;
+            if (o.description) info.description = o.description;
+            if (o.city) info.city = o.city;
+            if (o.country) info.country = o.country;
+            if (o.logoUrl) info.logoUrl = o.logoUrl;
+            return info;
+          });
           this.userOrganizations.set(orgs);
           return orgs;
         }),
@@ -392,7 +402,7 @@ export class AuthService {
       );
   }
 
-  createOrganization(payload: { name: string; slug: string }): Observable<UserOrganizationInfo> {
+  createOrganization(payload: CreateOrganizationPayload): Observable<UserOrganizationInfo> {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 

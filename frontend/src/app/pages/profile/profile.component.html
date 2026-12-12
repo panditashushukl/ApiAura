@@ -486,6 +486,221 @@
               </div>
             </div>
 
+            <!-- Toggle Optional Extended Company Details -->
+            <div>
+              <button
+                type="button"
+                id="btn-toggle-extended-org-details"
+                (click)="showExtendedOrgDetails.set(!showExtendedOrgDetails())"
+                class="text-xs font-semibold text-bhagwa hover:underline flex items-center gap-1.5 cursor-pointer"
+              >
+                <svg
+                  class="w-3.5 h-3.5 transition-transform"
+                  [class.rotate-180]="showExtendedOrgDetails()"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+                <span>{{ showExtendedOrgDetails() ? 'Hide Company & Compliance Details' : 'Add Company, Contact & Address Details (Optional)' }}</span>
+              </button>
+            </div>
+
+            @if (showExtendedOrgDetails()) {
+              <div class="p-4 rounded-xl bg-subtle/50 border border-app space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div class="space-y-1">
+                    <label for="profile-org-legal-name" class="block text-xs font-semibold text-secondary">Legal Name</label>
+                    <input
+                      id="profile-org-legal-name"
+                      type="text"
+                      [value]="newOrgLegalName()"
+                      (input)="newOrgLegalName.set($any($event.target).value)"
+                      placeholder="e.g. Acme Cloud Pvt. Ltd."
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-industry" class="block text-xs font-semibold text-secondary">Industry</label>
+                    <input
+                      id="profile-org-industry"
+                      type="text"
+                      [value]="newOrgIndustry()"
+                      (input)="newOrgIndustry.set($any($event.target).value)"
+                      placeholder="e.g. SaaS, FinTech"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-company-size" class="block text-xs font-semibold text-secondary">Company Size</label>
+                    <input
+                      id="profile-org-company-size"
+                      type="text"
+                      [value]="newOrgCompanySize()"
+                      (input)="newOrgCompanySize.set($any($event.target).value)"
+                      placeholder="e.g. 51-200"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-timezone" class="block text-xs font-semibold text-secondary">Timezone</label>
+                    <input
+                      id="profile-org-timezone"
+                      type="text"
+                      [value]="newOrgTimezone()"
+                      (input)="newOrgTimezone.set($any($event.target).value)"
+                      placeholder="e.g. Asia/Kolkata"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-email" class="block text-xs font-semibold text-secondary">Official Email</label>
+                    <input
+                      id="profile-org-email"
+                      type="email"
+                      [value]="newOrgEmail()"
+                      (input)="newOrgEmail.set($any($event.target).value)"
+                      placeholder="hello@acme.io"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-phone" class="block text-xs font-semibold text-secondary">Phone Number</label>
+                    <input
+                      id="profile-org-phone"
+                      type="text"
+                      [value]="newOrgPhone()"
+                      (input)="newOrgPhone.set($any($event.target).value)"
+                      placeholder="+91 9876543210"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-website" class="block text-xs font-semibold text-secondary">Website URL</label>
+                    <input
+                      id="profile-org-website"
+                      type="url"
+                      [value]="newOrgWebsiteUrl()"
+                      (input)="newOrgWebsiteUrl.set($any($event.target).value)"
+                      placeholder="https://acme.io"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-logo" class="block text-xs font-semibold text-secondary">Logo URL</label>
+                    <input
+                      id="profile-org-logo"
+                      type="url"
+                      [value]="newOrgLogoUrl()"
+                      (input)="newOrgLogoUrl.set($any($event.target).value)"
+                      placeholder="https://acme.io/logo.png"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-tax-id" class="block text-xs font-semibold text-secondary">Tax ID</label>
+                    <input
+                      id="profile-org-tax-id"
+                      type="text"
+                      [value]="newOrgTaxId()"
+                      (input)="newOrgTaxId.set($any($event.target).value)"
+                      placeholder="e.g. 27AABCU9603R1ZM"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500 font-mono"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-reg-num" class="block text-xs font-semibold text-secondary">Registration Number</label>
+                    <input
+                      id="profile-org-reg-num"
+                      type="text"
+                      [value]="newOrgRegistrationNumber()"
+                      (input)="newOrgRegistrationNumber.set($any($event.target).value)"
+                      placeholder="e.g. U72900MH2026PTC000001"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500 font-mono"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-address1" class="block text-xs font-semibold text-secondary">Address Line 1</label>
+                    <input
+                      id="profile-org-address1"
+                      type="text"
+                      [value]="newOrgAddressLine1()"
+                      (input)="newOrgAddressLine1.set($any($event.target).value)"
+                      placeholder="Street or tech park"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-address2" class="block text-xs font-semibold text-secondary">Address Line 2</label>
+                    <input
+                      id="profile-org-address2"
+                      type="text"
+                      [value]="newOrgAddressLine2()"
+                      (input)="newOrgAddressLine2.set($any($event.target).value)"
+                      placeholder="Floor or suite"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-city" class="block text-xs font-semibold text-secondary">City</label>
+                    <input
+                      id="profile-org-city"
+                      type="text"
+                      [value]="newOrgCity()"
+                      (input)="newOrgCity.set($any($event.target).value)"
+                      placeholder="Bengaluru"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-state" class="block text-xs font-semibold text-secondary">State / Province</label>
+                    <input
+                      id="profile-org-state"
+                      type="text"
+                      [value]="newOrgState()"
+                      (input)="newOrgState.set($any($event.target).value)"
+                      placeholder="Karnataka"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-postal" class="block text-xs font-semibold text-secondary">Postal Code</label>
+                    <input
+                      id="profile-org-postal"
+                      type="text"
+                      [value]="newOrgPostalCode()"
+                      (input)="newOrgPostalCode.set($any($event.target).value)"
+                      placeholder="560001"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="profile-org-country" class="block text-xs font-semibold text-secondary">Country</label>
+                    <input
+                      id="profile-org-country"
+                      type="text"
+                      [value]="newOrgCountry()"
+                      (input)="newOrgCountry.set($any($event.target).value)"
+                      placeholder="India"
+                      class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500"
+                    />
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <label for="profile-org-description" class="block text-xs font-semibold text-secondary">Description</label>
+                  <textarea
+                    id="profile-org-description"
+                    rows="2"
+                    [value]="newOrgDescription()"
+                    (input)="newOrgDescription.set($any($event.target).value)"
+                    placeholder="Brief description of your organisation..."
+                    class="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500 resize-y"
+                  ></textarea>
+                </div>
+              </div>
+            }
+
             <div class="pt-2 flex items-center justify-end">
               <button
                 type="submit"
@@ -522,12 +737,38 @@
             @for (org of userOrganizations(); track org.id) {
               <div class="p-3.5 flex items-center justify-between hover:bg-subtle/30 transition-colors gap-3">
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-8 h-8 rounded-lg bg-bhagwa-500/10 text-bhagwa font-bold text-xs flex items-center justify-center shrink-0 border border-bhagwa-500/20">
-                    {{ org.name ? org.name.charAt(0).toUpperCase() : 'O' }}
-                  </div>
+                  @if (getSafeOrgLogo(org); as logoSrc) {
+                    <img
+                      [src]="logoSrc"
+                      [alt]="org.name + ' logo'"
+                      class="w-8 h-8 rounded-lg object-cover border border-app bg-subtle shrink-0"
+                    />
+                  } @else {
+                    <div class="w-8 h-8 rounded-lg bg-bhagwa-500/10 text-bhagwa font-bold text-xs flex items-center justify-center shrink-0 border border-bhagwa-500/20">
+                      {{ org.name ? org.name.charAt(0).toUpperCase() : 'O' }}
+                    </div>
+                  }
                   <div class="min-w-0">
-                    <p class="text-xs font-semibold text-main truncate">{{ org.name }}</p>
-                    <p class="text-[10px] text-muted font-mono truncate">{{ org.slug }}</p>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <p class="text-xs font-semibold text-main truncate">{{ org.name }}</p>
+                      @if (org.status) {
+                        <span
+                          class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border"
+                          [class]="getOrgStatusBadgeClass(org.status)"
+                        >
+                          {{ org.status }}
+                        </span>
+                      }
+                    </div>
+                    <p class="text-[10px] text-muted font-mono truncate">
+                      {{ org.slug }}
+                      @if (org.industry) {
+                        <span> • {{ org.industry }}</span>
+                      }
+                      @if (formatOrgLocation(org); as loc) {
+                        <span> • {{ loc }}</span>
+                      }
+                    </p>
                   </div>
                 </div>
 

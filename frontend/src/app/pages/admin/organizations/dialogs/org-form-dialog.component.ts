@@ -1,99 +1,25 @@
-import { Component, effect, inject, input, output } from '@angular/core';
+import { Component, computed, effect, inject, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { AdminOrganization } from '../../../../core/models/admin.models';
+import {
+  AdminOrganization,
+  AdminUser,
+  CreateOrganizationPayload,
+  OrganizationStatus,
+  UpdateOrganizationPayload,
+} from '../../../../core/models/admin.models';
+import { getSafeHttpUrl, slugifyOrganizationName } from '../../shared/admin-resource-helper';
+
+export type OrganizationFormPayload = CreateOrganizationPayload & {
+  status?: OrganizationStatus;
+  ownerId?: string;
+};
 
 @Component({
   selector: 'app-org-form-dialog',
   standalone: true,
   imports: [CommonModule, ReactiveFormsModule],
-  template: `
-    @if (isOpen()) {
-      <div
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
-        role="dialog"
-        aria-modal="true"
-        (keydown.escape)="cancelled.emit()"
-      >
-        <div
-          class="bg-surface border border-app rounded-2xl shadow-2xl max-w-md w-full p-6 text-main animate-scale-in"
-          (click)="$event.stopPropagation()"
-        >
-          <div class="flex items-center justify-between pb-3 mb-4 border-b border-app">
-            <div>
-              <h3 class="text-base font-bold text-main">
-                {{ isEdit() ? 'Edit Organisation' : 'Create Organisation' }}
-              </h3>
-              <p class="text-xs text-muted">
-                {{ isEdit() ? 'Update company name and identifier slug.' : 'Provision a new multi-tenant organization boundary.' }}
-              </p>
-            </div>
-            <button
-              type="button"
-              (click)="cancelled.emit()"
-              class="p-1.5 rounded-lg text-muted hover:text-main hover:bg-subtle transition-colors cursor-pointer"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-              </svg>
-            </button>
-          </div>
-
-          <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
-            <div>
-              <label class="block text-xs font-semibold text-secondary mb-1">Organisation Name *</label>
-              <input
-                type="text"
-                formControlName="name"
-                placeholder="e.g. Acme Corporation"
-                class="w-full px-3 py-2 text-xs rounded-xl bg-subtle border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500 focus:ring-1 focus:ring-bhagwa-500/30 transition-all"
-              />
-              @if (form.get('name')?.touched && form.get('name')?.invalid) {
-                <p class="text-[11px] text-rose-500 mt-1">Organisation name is required (2–150 chars).</p>
-              }
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-secondary mb-1">Slug / Identifier *</label>
-              <input
-                type="text"
-                formControlName="slug"
-                placeholder="e.g. acme-corp"
-                class="w-full px-3 py-2 text-xs rounded-xl bg-subtle border border-app text-main placeholder-muted focus:outline-none focus:border-bhagwa-500 focus:ring-1 focus:ring-bhagwa-500/30 transition-all font-mono lowercase"
-              />
-              @if (form.get('slug')?.touched && form.get('slug')?.invalid) {
-                <p class="text-[11px] text-rose-500 mt-1">Slug is required (2–100 chars, lowercase).</p>
-              }
-            </div>
-
-            <div class="flex items-center justify-end gap-3 pt-3 border-t border-app">
-              <button
-                type="button"
-                (click)="cancelled.emit()"
-                [disabled]="isLoading()"
-                class="px-4 py-2 text-xs font-semibold rounded-xl text-secondary hover:text-main hover:bg-subtle transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                [disabled]="isLoading() || form.invalid"
-                class="px-5 py-2 text-xs font-semibold rounded-xl bg-bhagwa-600 hover:bg-bhagwa-700 text-white shadow-xs transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                @if (isLoading()) {
-                  <svg class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                  </svg>
-                }
-                <span>{{ isEdit() ? 'Update Organisation' : 'Create Organisation' }}</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    }
-  `,
+  templateUrl: './org-form-dialog.component.html',
 })
 export class OrgFormDialogComponent {
   private readonly fb = inject(FormBuilder);
@@ -101,33 +27,141 @@ export class OrgFormDialogComponent {
   readonly isOpen = input<boolean>(false);
   readonly isEdit = input<boolean>(false);
   readonly org = input<AdminOrganization | null>(null);
+  readonly availableOwners = input<AdminUser[]>([]);
+  readonly canTransferOwnership = input<boolean>(false);
   readonly isLoading = input<boolean>(false);
 
-  readonly submitted = output<{ name: string; slug: string }>();
+  readonly submitted = output<OrganizationFormPayload>();
   readonly cancelled = output<void>();
+
+  readonly statusOptions: OrganizationStatus[] = ['ACTIVE', 'INACTIVE', 'SUSPENDED', 'ARCHIVED'];
+
+  private slugManuallyEdited = false;
 
   readonly form: FormGroup = this.fb.group({
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(150)]],
-    slug: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
+    slug: [
+      '',
+      [
+        Validators.required,
+        Validators.minLength(2),
+        Validators.maxLength(150),
+        Validators.pattern(/^[a-zA-Z0-9-]+$/),
+      ],
+    ],
+    legalName: ['', [Validators.maxLength(200)]],
+    description: ['', [Validators.maxLength(1000)]],
+    email: ['', [Validators.email, Validators.maxLength(255)]],
+    phone: ['', [Validators.maxLength(30)]],
+    websiteUrl: ['', [Validators.maxLength(255)]],
+    logoUrl: ['', [Validators.maxLength(500)]],
+    industry: ['', [Validators.maxLength(100)]],
+    companySize: ['', [Validators.maxLength(30)]],
+    taxId: ['', [Validators.maxLength(100)]],
+    registrationNumber: ['', [Validators.maxLength(100)]],
+    addressLine1: ['', [Validators.maxLength(255)]],
+    addressLine2: ['', [Validators.maxLength(255)]],
+    city: ['', [Validators.maxLength(100)]],
+    state: ['', [Validators.maxLength(100)]],
+    postalCode: ['', [Validators.maxLength(20)]],
+    country: ['', [Validators.maxLength(100)]],
+    timezone: ['', [Validators.maxLength(64)]],
+    status: ['ACTIVE' as OrganizationStatus],
+    ownerId: [''],
   });
+
+  readonly activeOwnerCandidates = computed(() =>
+    this.availableOwners().filter((u) => u.status === 'ACTIVE'),
+  );
 
   constructor() {
     effect(() => {
       const open = this.isOpen();
       const edit = this.isEdit();
       const o = this.org();
+      const canTransfer = this.canTransferOwnership();
 
-      if (open) {
-        if (edit && o) {
-          this.form.patchValue({
-            name: o.name,
-            slug: o.slug,
-          });
+      if (!open) {
+        return;
+      }
+
+      const ownerControl = this.form.get('ownerId');
+      if (ownerControl) {
+        if (edit && canTransfer) {
+          ownerControl.enable({ emitEvent: false });
         } else {
-          this.form.reset();
+          ownerControl.disable({ emitEvent: false });
         }
       }
+
+      if (edit && o) {
+        this.slugManuallyEdited = true;
+        this.form.patchValue({
+          name: o.name || '',
+          slug: o.slug || '',
+          legalName: o.legalName || '',
+          description: o.description || '',
+          email: o.email || '',
+          phone: o.phone || '',
+          websiteUrl: o.websiteUrl || '',
+          logoUrl: o.logoUrl || '',
+          industry: o.industry || '',
+          companySize: o.companySize || '',
+          taxId: o.taxId || '',
+          registrationNumber: o.registrationNumber || '',
+          addressLine1: o.addressLine1 || '',
+          addressLine2: o.addressLine2 || '',
+          city: o.city || '',
+          state: o.state || '',
+          postalCode: o.postalCode || '',
+          country: o.country || '',
+          timezone: o.timezone || '',
+          status: o.status || 'ACTIVE',
+          ownerId: o.ownerId || '',
+        });
+      } else {
+        this.slugManuallyEdited = false;
+        this.form.reset({
+          name: '',
+          slug: '',
+          legalName: '',
+          description: '',
+          email: '',
+          phone: '',
+          websiteUrl: '',
+          logoUrl: '',
+          industry: '',
+          companySize: '',
+          taxId: '',
+          registrationNumber: '',
+          addressLine1: '',
+          addressLine2: '',
+          city: '',
+          state: '',
+          postalCode: '',
+          country: '',
+          timezone: '',
+          status: 'ACTIVE',
+          ownerId: '',
+        });
+      }
     });
+  }
+
+  safeLogoPreview(): string | null {
+    return getSafeHttpUrl(this.form.get('logoUrl')?.value);
+  }
+
+  onNameInput(event: Event): void {
+    if (this.isEdit() || this.slugManuallyEdited) {
+      return;
+    }
+    const val = (event.target as HTMLInputElement).value;
+    this.form.get('slug')?.setValue(slugifyOrganizationName(val), { emitEvent: false });
+  }
+
+  onSlugInput(): void {
+    this.slugManuallyEdited = true;
   }
 
   onSubmit(): void {
@@ -135,11 +169,81 @@ export class OrgFormDialogComponent {
       this.form.markAllAsTouched();
       return;
     }
-    const val = this.form.value;
-    this.submitted.emit({
-      name: val.name,
-      slug: val.slug.toLowerCase().trim(),
-    });
+
+    const val = this.form.getRawValue();
+    const baseName = (val.name || '').trim();
+    const baseSlug = (val.slug || '').trim().toLowerCase();
+
+    if (this.isEdit()) {
+      const currentOrg = this.org();
+      const payload: OrganizationFormPayload = {
+        name: baseName,
+        slug: baseSlug,
+        legalName: trimToString(val.legalName),
+        description: trimToString(val.description),
+        email: trimToString(val.email),
+        phone: trimToString(val.phone),
+        websiteUrl: trimToString(val.websiteUrl),
+        logoUrl: trimToString(val.logoUrl),
+        industry: trimToString(val.industry),
+        companySize: trimToString(val.companySize),
+        taxId: trimToString(val.taxId),
+        registrationNumber: trimToString(val.registrationNumber),
+        addressLine1: trimToString(val.addressLine1),
+        addressLine2: trimToString(val.addressLine2),
+        city: trimToString(val.city),
+        state: trimToString(val.state),
+        postalCode: trimToString(val.postalCode),
+        country: trimToString(val.country),
+        timezone: trimToString(val.timezone),
+        status: val.status || 'ACTIVE',
+      };
+
+      if (this.canTransferOwnership() && val.ownerId && val.ownerId !== currentOrg?.ownerId) {
+        payload.ownerId = val.ownerId;
+      }
+
+      this.submitted.emit(payload);
+      return;
+    }
+
+    const createPayload: CreateOrganizationPayload = {
+      name: baseName,
+      slug: baseSlug,
+    };
+    assignIfPresent(createPayload, 'legalName', val.legalName);
+    assignIfPresent(createPayload, 'description', val.description);
+    assignIfPresent(createPayload, 'email', val.email);
+    assignIfPresent(createPayload, 'phone', val.phone);
+    assignIfPresent(createPayload, 'websiteUrl', val.websiteUrl);
+    assignIfPresent(createPayload, 'logoUrl', val.logoUrl);
+    assignIfPresent(createPayload, 'industry', val.industry);
+    assignIfPresent(createPayload, 'companySize', val.companySize);
+    assignIfPresent(createPayload, 'taxId', val.taxId);
+    assignIfPresent(createPayload, 'registrationNumber', val.registrationNumber);
+    assignIfPresent(createPayload, 'addressLine1', val.addressLine1);
+    assignIfPresent(createPayload, 'addressLine2', val.addressLine2);
+    assignIfPresent(createPayload, 'city', val.city);
+    assignIfPresent(createPayload, 'state', val.state);
+    assignIfPresent(createPayload, 'postalCode', val.postalCode);
+    assignIfPresent(createPayload, 'country', val.country);
+    assignIfPresent(createPayload, 'timezone', val.timezone);
+
+    this.submitted.emit(createPayload);
   }
 }
 
+function trimToString(value: string | null | undefined): string {
+  return (value || '').trim();
+}
+
+function assignIfPresent(
+  target: CreateOrganizationPayload,
+  key: keyof CreateOrganizationPayload,
+  value: string | null | undefined,
+): void {
+  const trimmed = (value || '').trim();
+  if (trimmed) {
+    (target as unknown as Record<string, string>)[key] = trimmed;
+  }
+}

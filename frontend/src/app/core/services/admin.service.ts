@@ -4,6 +4,7 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment.development';
 import { ApiResponse } from '../models/auth.models';
 import {
+  AddOrganizationMemberPayload,
   AdminOrganization,
   AdminPermission,
   AdminRole,
@@ -12,8 +13,11 @@ import {
   CreatePermissionPayload,
   CreateRolePayload,
   CreateUserPayload,
-  CreateInvitationPayload,
-  OrganizationInvitation,
+  OrganizationMember,
+  OrganizationMemberStatus,
+  OrganizationStatus,
+  PageResponse,
+  UpdateOrganizationMemberPayload,
   UpdateOrganizationPayload,
   UpdateRolePayload,
   UpdateUserPayload,
@@ -205,12 +209,57 @@ export class AdminService {
 
   // --- Organizations CRUD ---
 
-  getOrganizations(): Observable<AdminOrganization[]> {
+  getOrganizations(query?: {
+    all?: boolean;
+    status?: OrganizationStatus;
+    search?: string;
+  }): Observable<AdminOrganization[]> {
+    const params: Record<string, string> = {};
+    if (query?.all !== undefined) {
+      params['all'] = String(query.all);
+    }
+    if (query?.status) {
+      params['status'] = query.status;
+    }
+    if (query?.search) {
+      params['search'] = query.search;
+    }
     return this.http
       .get<ApiResponse<AdminOrganization[]>>(`${this.baseUrl}/organizations`, {
+        params,
         withCredentials: true,
       })
       .pipe(map((res) => res.data || []));
+  }
+
+  getAllOrganizations(): Observable<AdminOrganization[]> {
+    return this.http
+      .get<ApiResponse<AdminOrganization[]>>(`${this.baseUrl}/organizations/all`, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data || []));
+  }
+
+  getOrganizationsPaged(query?: {
+    all?: boolean;
+    status?: OrganizationStatus;
+    search?: string;
+    page?: number;
+    size?: number;
+  }): Observable<PageResponse<AdminOrganization>> {
+    const params: Record<string, string> = {};
+    if (query?.all !== undefined) params['all'] = String(query.all);
+    if (query?.status) params['status'] = query.status;
+    if (query?.search) params['search'] = query.search;
+    if (query?.page !== undefined) params['page'] = String(query.page);
+    if (query?.size !== undefined) params['size'] = String(query.size);
+
+    return this.http
+      .get<ApiResponse<PageResponse<AdminOrganization>>>(`${this.baseUrl}/organizations/paged`, {
+        params,
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
   }
 
   getOrganizationById(orgId: string): Observable<AdminOrganization> {
@@ -219,6 +268,22 @@ export class AdminService {
         withCredentials: true,
       })
       .pipe(map((res) => res.data));
+  }
+
+  getOrganizationBySlug(slug: string): Observable<AdminOrganization> {
+    return this.http
+      .get<ApiResponse<AdminOrganization>>(`${this.baseUrl}/organizations/slug/${slug}`, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  getOrganizationUsers(orgId: string): Observable<AdminUser[]> {
+    return this.http
+      .get<ApiResponse<AdminUser[]>>(`${this.baseUrl}/organizations/${orgId}/users`, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data || []));
   }
 
   createOrganization(payload: CreateOrganizationPayload): Observable<AdminOrganization> {
@@ -240,6 +305,22 @@ export class AdminService {
       .pipe(map((res) => res.data));
   }
 
+  updateOrganizationStatus(
+    orgId: string,
+    status: OrganizationStatus,
+  ): Observable<AdminOrganization> {
+    return this.http
+      .patch<ApiResponse<AdminOrganization>>(
+        `${this.baseUrl}/organizations/${orgId}/status`,
+        {},
+        {
+          params: { status },
+          withCredentials: true,
+        },
+      )
+      .pipe(map((res) => res.data));
+  }
+
   deleteOrganization(orgId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/organizations/${orgId}`, {
@@ -248,45 +329,88 @@ export class AdminService {
       .pipe(map(() => void 0));
   }
 
-  createOrganizationInvitation(
+  // --- Organization Members CRUD ---
+
+  getOrganizationMembers(
     orgId: string,
-    payload: CreateInvitationPayload,
-  ): Observable<OrganizationInvitation> {
+    query?: { status?: OrganizationMemberStatus; search?: string },
+  ): Observable<OrganizationMember[]> {
+    const params: Record<string, string> = {};
+    if (query?.status) params['status'] = query.status;
+    if (query?.search) params['search'] = query.search;
     return this.http
-      .post<ApiResponse<OrganizationInvitation>>(
-        `${this.baseUrl}/organizations/${orgId}/invitations`,
+      .get<ApiResponse<OrganizationMember[]>>(`${this.baseUrl}/organizations/${orgId}/members`, {
+        params,
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data || []));
+  }
+
+  getOrganizationMember(orgId: string, userId: string): Observable<OrganizationMember> {
+    return this.http
+      .get<ApiResponse<OrganizationMember>>(
+        `${this.baseUrl}/organizations/${orgId}/members/${userId}`,
+        { withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  addOrganizationMember(
+    orgId: string,
+    payload: AddOrganizationMemberPayload,
+  ): Observable<OrganizationMember> {
+    return this.http
+      .post<ApiResponse<OrganizationMember>>(
+        `${this.baseUrl}/organizations/${orgId}/members`,
         payload,
         { withCredentials: true },
       )
       .pipe(map((res) => res.data));
   }
 
-  getOrganizationInvitations(
+  updateOrganizationMember(
     orgId: string,
-    status?: string,
-  ): Observable<OrganizationInvitation[]> {
-    const params: Record<string, string> = {};
-    if (status) {
-      params['status'] = status;
-    }
+    userId: string,
+    payload: UpdateOrganizationMemberPayload,
+  ): Observable<OrganizationMember> {
     return this.http
-      .get<ApiResponse<OrganizationInvitation[]>>(
-        `${this.baseUrl}/organizations/${orgId}/invitations`,
-        { params, withCredentials: true },
+      .patch<ApiResponse<OrganizationMember>>(
+        `${this.baseUrl}/organizations/${orgId}/members/${userId}`,
+        payload,
+        { withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  removeOrganizationMember(orgId: string, userId: string): Observable<void> {
+    return this.http
+      .delete<ApiResponse<void>>(`${this.baseUrl}/organizations/${orgId}/members/${userId}`, {
+        withCredentials: true,
+      })
+      .pipe(map(() => void 0));
+  }
+
+  getOrganizationMemberRoles(orgId: string, userId: string): Observable<AdminRole[]> {
+    return this.http
+      .get<ApiResponse<AdminRole[]>>(
+        `${this.baseUrl}/organizations/${orgId}/members/${userId}/roles`,
+        { withCredentials: true },
       )
       .pipe(map((res) => res.data || []));
   }
 
-  cancelOrganizationInvitation(
+  setOrganizationMemberRoles(
     orgId: string,
-    invitationId: string,
-  ): Observable<OrganizationInvitation> {
+    userId: string,
+    roleIds: string[],
+  ): Observable<AdminRole[]> {
     return this.http
-      .delete<ApiResponse<OrganizationInvitation>>(
-        `${this.baseUrl}/organizations/${orgId}/invitations/${invitationId}`,
+      .put<ApiResponse<AdminRole[]>>(
+        `${this.baseUrl}/organizations/${orgId}/members/${userId}/roles`,
+        roleIds,
         { withCredentials: true },
       )
-      .pipe(map((res) => res.data));
+      .pipe(map((res) => res.data || []));
   }
 }
 

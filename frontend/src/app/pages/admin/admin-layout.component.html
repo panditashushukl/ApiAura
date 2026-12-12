@@ -143,6 +143,22 @@
           </select>
         }
 
+        <!-- Organisations Status Filter -->
+        @if (activeSlice() === 'organizations') {
+          <select
+            id="org-status-filter-select"
+            [value]="orgStatusFilter()"
+            (change)="onOrgStatusChange($event)"
+            class="px-2.5 py-1.5 text-xs rounded-xl bg-surface border border-app text-secondary focus:outline-none focus:border-bhagwa-500 shadow-2xs cursor-pointer"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+            <option value="SUSPENDED">Suspended</option>
+            <option value="ARCHIVED">Archived</option>
+          </select>
+        }
+
         <!-- Refresh Button -->
         <button
           type="button"

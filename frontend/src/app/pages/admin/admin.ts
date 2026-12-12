@@ -21,7 +21,11 @@ import {
   AdminPermission,
   AdminRole,
   AdminUser,
-  OrganizationInvitation,
+  CreateOrganizationPayload,
+  OrganizationMember,
+  OrganizationMemberStatus,
+  OrganizationStatus,
+  UpdateOrganizationPayload,
   UserStatus,
 } from '../../core/models/admin.models';
 
@@ -97,6 +101,15 @@ export class AdminComponent implements OnInit {
         this.router.navigate(['/']);
       }
     });
+
+    effect(() => {
+      this.searchFilter();
+      this.userStatusFilter();
+      this.roleTypeFilter();
+      this.permissionResourceFilter();
+      this.orgStatusFilter();
+      this.applyAllFilters();
+    });
   }
 
   // Active slice tab
@@ -112,6 +125,7 @@ export class AdminComponent implements OnInit {
   readonly userStatusFilter = signal<string>('ALL');
   readonly roleTypeFilter = signal<string>('ALL');
   readonly permissionResourceFilter = signal<string>('ALL');
+  readonly orgStatusFilter = signal<string>('ALL');
 
   // Raw data lists
   readonly users = signal<AdminUser[]>([]);
@@ -180,7 +194,7 @@ export class AdminComponent implements OnInit {
     AdminUser | AdminRole | AdminPermission | AdminOrganization | null
   >(null);
   readonly roleDetailPermissions = signal<AdminPermission[]>([]);
-  readonly orgInvitations = signal<OrganizationInvitation[]>([]);
+  readonly orgMembers = signal<OrganizationMember[]>([]);
   readonly isDetailLoading = signal<boolean>(false);
   readonly copiedId = signal<boolean>(false);
 
@@ -228,36 +242,62 @@ export class AdminComponent implements OnInit {
   readonly assignUserDropdownOpen = signal<boolean>(false);
   readonly selectedAssignUser = signal<AdminUser | null>(null);
   readonly selectedAssignRoleId = signal<string>('');
+  readonly selectedAssignMemberStatus = signal<OrganizationMemberStatus>('ACTIVE');
+  readonly selectedAssignDefaultOrg = signal<boolean>(false);
+  readonly orgMemberSearch = signal<string>('');
+  readonly orgMemberStatusFilter = signal<string>('ALL');
 
   readonly canManageMembers = computed(() => {
     if (this.authService.isSuperAdmin()) {
       return true;
     }
-    const currentOrgId = this.authService.currentUser()?.organizationId;
     const targetOrg = this.orgDetail;
-    return !!(currentOrgId && targetOrg && currentOrgId === targetOrg.id && this.authService.isAdmin());
+    const currentUser = this.authService.currentUser();
+    if (!targetOrg || !currentUser) {
+      return false;
+    }
+    return (
+      targetOrg.ownerId === currentUser.id ||
+      (currentUser.organizationId === targetOrg.id && this.authService.isAdmin())
+    );
   });
 
   readonly canManageOrgMembers = this.canManageMembers;
+
+  canManageOrgGovernance(org: AdminOrganization | null | undefined): boolean {
+    if (!org) return false;
+    if (this.authService.isSuperAdmin()) {
+      return true;
+    }
+    const currentUserId = this.authService.currentUser()?.id;
+    return Boolean(currentUserId && org.ownerId === currentUserId);
+  }
+
+  readonly canManageSelectedOrgDetailGovernance = computed(() =>
+    this.canManageOrgGovernance(this.orgDetail),
+  );
+
+  readonly canManageSelectedEditOrgGovernance = computed(() =>
+    this.canManageOrgGovernance(this.selectedOrg()),
+  );
 
   isSuperAdminUser(user?: AdminUser | null): boolean {
     if (!user || !user.roles) return false;
     return user.roles.some((r) => r.toUpperCase() === 'SUPER_ADMIN');
   }
 
-  readonly currentOrgMembers = computed<AdminUser[]>(() => {
-    const org = this.orgDetail;
-    if (!org) return [];
-    return this.users().filter((u) => u.organizationId === org.id);
+  readonly currentOrgMembers = computed<OrganizationMember[]>(() => {
+    return this.orgMembers();
   });
 
   readonly candidateUsersForOrg = computed<AdminUser[]>(() => {
     const org = this.orgDetail;
     if (!org) return [];
+    const existingMemberUserIds = new Set(this.orgMembers().map((m) => m.userId));
     const isSuper = this.authService.isSuperAdmin();
     const query = this.assignUserSearch().toLowerCase().trim();
     return this.users().filter((u) => {
-      if (u.organizationId === org.id) return false;
+      if (existingMemberUserIds.has(u.id)) return false;
       if (!isSuper && this.isSuperAdminUser(u)) return false;
       if (!query) return true;
       const matchName = (u.name || '').toLowerCase().includes(query);
@@ -272,6 +312,15 @@ export class AdminComponent implements OnInit {
     const allRoles = this.roles();
     if (isSuper) return allRoles;
     return allRoles.filter((r) => r.code?.toUpperCase() !== 'SUPER_ADMIN');
+  });
+
+  readonly orgAssignableRoles = computed<AdminRole[]>(() => {
+    const org = this.orgDetail;
+    const baseRoles = this.assignableRoles();
+    if (!org) return baseRoles;
+    return baseRoles.filter(
+      (r) => r.systemRole || !r.organizationId || r.organizationId === org.id,
+    );
   });
 
   readonly orgAdminAvailableOrganizations = computed<AdminOrganization[]>(() => {
@@ -440,7 +489,16 @@ export class AdminComponent implements OnInit {
     }
 
     if (type === 'organization') {
-      this.loadOrgInvitations(item.id);
+      const targetOrg = item as AdminOrganization;
+      this.orgMembers.set([]);
+      this.assignUserSearch.set('');
+      this.selectedAssignUser.set(null);
+      this.selectedAssignRoleId.set('');
+      this.selectedAssignMemberStatus.set('ACTIVE');
+      this.selectedAssignDefaultOrg.set(false);
+      this.orgMemberSearch.set('');
+      this.orgMemberStatusFilter.set('ALL');
+      this.loadOrgDetailsAndMembers(targetOrg.id);
     }
   }
 
@@ -455,7 +513,7 @@ export class AdminComponent implements OnInit {
     this.showDetailsPage.set(false);
     this.selectedDetailItem.set(null);
     this.roleDetailPermissions.set([]);
-    this.orgInvitations.set([]);
+    this.orgMembers.set([]);
     this.copiedId.set(false);
   }
 
@@ -601,7 +659,7 @@ export class AdminComponent implements OnInit {
     this.showDetailsPanel.set(false);
     this.selectedDetailItem.set(null);
     this.roleDetailPermissions.set([]);
-    this.orgInvitations.set([]);
+    this.orgMembers.set([]);
     this.copiedId.set(false);
     this.rolePermissionSearch.set('');
     this.feedbackMessage.set(null);
@@ -694,14 +752,34 @@ export class AdminComponent implements OnInit {
       org: AdminOrganization,
       filter: string,
     ): boolean => {
-      const query = (filter || '').toLowerCase().trim();
-      return (
+      let query = '';
+      let status = 'ALL';
+      try {
+        const parsed = JSON.parse(filter || '{}');
+        query = (parsed.query || '').toLowerCase().trim();
+        status = parsed.status || 'ALL';
+      } catch {
+        query = (filter || '').toLowerCase().trim();
+      }
+
+      const matchesStatus =
+        status === 'ALL' || (org.status || 'ACTIVE').toUpperCase() === status.toUpperCase();
+
+      const matchesQuery =
         !query ||
         Boolean(
           org.name?.toLowerCase().includes(query) ||
-            org.slug?.toLowerCase().includes(query)
-        )
-      );
+            org.slug?.toLowerCase().includes(query) ||
+            org.legalName?.toLowerCase().includes(query) ||
+            org.industry?.toLowerCase().includes(query) ||
+            org.email?.toLowerCase().includes(query) ||
+            org.city?.toLowerCase().includes(query) ||
+            org.country?.toLowerCase().includes(query) ||
+            org.taxId?.toLowerCase().includes(query) ||
+            org.registrationNumber?.toLowerCase().includes(query),
+        );
+
+      return Boolean(matchesStatus && matchesQuery);
     };
   }
 
@@ -817,11 +895,19 @@ export class AdminComponent implements OnInit {
   // --- Organisations Fetch & Filter ---
   loadOrganizations(): void {
     this.isLoading.set(true);
-    this.adminService.getOrganizations().subscribe({
+    const query = this.authService.isSuperAdmin() ? { all: true } : undefined;
+    this.adminService.getOrganizations(query).subscribe({
       next: (data) => {
         this.organizations.set(data);
         this.organizationsDataSource.data = data;
         this.applyOrgsFilter();
+        const activeDetail = this.orgDetail;
+        if (activeDetail) {
+          const updated = data.find((o) => o.id === activeDetail.id);
+          if (updated) {
+            this.selectedDetailItem.set(updated);
+          }
+        }
         this.isLoading.set(false);
       },
       error: (err) => {
@@ -832,7 +918,10 @@ export class AdminComponent implements OnInit {
   }
 
   private applyOrgsFilter(): void {
-    this.organizationsDataSource.filter = this.searchFilter();
+    this.organizationsDataSource.filter = JSON.stringify({
+      query: this.searchFilter(),
+      status: this.orgStatusFilter(),
+    });
   }
 
   applyAllFilters(): void {
@@ -958,145 +1047,160 @@ export class AdminComponent implements OnInit {
     const roleIds = roleId ? [roleId] : undefined;
 
     this.adminService
-      .updateUser(user.id, {
-        organizationId: org.id,
+      .addOrganizationMember(org.id, {
+        userId: user.id,
+        status: this.selectedAssignMemberStatus(),
+        defaultOrganization: this.selectedAssignDefaultOrg(),
         roleIds,
       })
       .subscribe({
-        next: (updatedUser) => {
-          this.users.update((list) =>
-            list.map((u) =>
-              u.id === user.id
-                ? {
-                    ...u,
-                    organizationId: org.id,
-                    organizationName: org.name,
-                    organizationSlug: org.slug,
-                    roles: updatedUser.roles || u.roles,
-                  }
-                : u,
-            ),
-          );
+        next: (createdMember) => {
+          this.orgMembers.update((list) => [...list, createdMember]);
           this.selectedAssignUser.set(null);
           this.selectedAssignRoleId.set('');
+          this.selectedAssignMemberStatus.set('ACTIVE');
+          this.selectedAssignDefaultOrg.set(false);
           this.assignUserSearch.set('');
-          this.feedbackMessage.set(`Successfully assigned ${user.name} to ${org.name}`);
+          this.feedbackMessage.set(`Successfully added ${user.name} to ${org.name}`);
           this.isLoading.set(false);
           this.loadUsers();
+          this.loadOrgMembers(org.id);
         },
         error: (err) => {
-          this.errorMessage.set(err?.error?.message || `Failed to assign user to ${org.name}`);
+          this.errorMessage.set(err?.error?.message || `Failed to add member to ${org.name}`);
           this.isLoading.set(false);
         },
       });
   }
 
-  removeUserFromOrg(user: AdminUser): void {
+  removeMemberFromOrg(member: OrganizationMember): void {
     const org = this.orgDetail;
     if (!org) return;
-    if (this.isSuperAdminUser(user) && !this.authService.isSuperAdmin()) {
+    if ((member.roles || []).some((r) => r.toUpperCase() === 'SUPER_ADMIN') && !this.authService.isSuperAdmin()) {
       return;
     }
 
     this.isLoading.set(true);
-    this.adminService
-      .updateUser(user.id, {
-        clearOrganization: true,
-      })
-      .subscribe({
-        next: () => {
-          this.users.update((list) =>
-            list.map((u) =>
-              u.id === user.id
-                ? {
-                    ...u,
-                    organizationId: undefined,
-                    organizationName: undefined,
-                    organizationSlug: undefined,
-                  }
-                : u,
-            ),
-          );
-          this.feedbackMessage.set(`Removed ${user.name} from ${org.name}`);
-          this.isLoading.set(false);
-          this.loadUsers();
-        },
-        error: (err) => {
-          this.errorMessage.set(err?.error?.message || `Failed to remove user from ${org.name}`);
-          this.isLoading.set(false);
-        },
-      });
-  }
-
-  changeMemberRole(user: AdminUser, newRoleId: string): void {
-    if (!newRoleId) return;
-    if (this.isSuperAdminUser(user) && !this.authService.isSuperAdmin()) {
-      return;
-    }
-    this.isLoading.set(true);
-    this.adminService.setUserRoles(user.id, [newRoleId]).subscribe({
+    this.adminService.removeOrganizationMember(org.id, member.userId).subscribe({
       next: () => {
-        const targetRole = this.roles().find((r) => r.id === newRoleId);
-        const roleCodes = targetRole ? [targetRole.code] : [];
-        this.users.update((list) =>
-          list.map((u) => (u.id === user.id ? { ...u, roles: roleCodes } : u)),
-        );
-        this.feedbackMessage.set(
-          `Updated role for ${user.name} to ${targetRole?.name || targetRole?.code}`,
-        );
+        this.orgMembers.update((list) => list.filter((m) => m.userId !== member.userId));
+        this.feedbackMessage.set(`Removed ${member.userName} from ${org.name}`);
         this.isLoading.set(false);
         this.loadUsers();
       },
       error: (err) => {
-        this.errorMessage.set(err?.error?.message || `Failed to update role for ${user.name}`);
+        this.errorMessage.set(err?.error?.message || `Failed to remove member from ${org.name}`);
         this.isLoading.set(false);
       },
     });
   }
 
-  loadOrgInvitations(orgId: string): void {
-    this.adminService.getOrganizationInvitations(orgId).subscribe({
-      next: (invites) => {
-        this.orgInvitations.set(invites || []);
+  updateMemberStatusInOrg(member: OrganizationMember, status: OrganizationMemberStatus): void {
+    const org = this.orgDetail;
+    if (!org) return;
+
+    this.isLoading.set(true);
+    this.adminService.updateOrganizationMember(org.id, member.userId, { status }).subscribe({
+      next: (updatedMember) => {
+        this.orgMembers.update((list) =>
+          list.map((m) => (m.userId === member.userId ? updatedMember : m)),
+        );
+        this.feedbackMessage.set(`Updated ${member.userName}'s membership status to ${status}`);
+        this.isLoading.set(false);
+      },
+      error: (err) => {
+        this.errorMessage.set(
+          err?.error?.message || `Failed to update status for ${member.userName}`,
+        );
+        this.isLoading.set(false);
+      },
+    });
+  }
+
+  toggleMemberDefaultOrg(member: OrganizationMember): void {
+    const org = this.orgDetail;
+    if (!org) return;
+
+    const nextDefault = !member.defaultOrganization;
+    this.isLoading.set(true);
+    this.adminService
+      .updateOrganizationMember(org.id, member.userId, { defaultOrganization: nextDefault })
+      .subscribe({
+        next: (updatedMember) => {
+          this.orgMembers.update((list) =>
+            list.map((m) => (m.userId === member.userId ? updatedMember : m)),
+          );
+          this.feedbackMessage.set(
+            nextDefault
+              ? `Set ${org.name} as default organisation for ${member.userName}`
+              : `Cleared default organisation flag for ${member.userName}`,
+          );
+          this.isLoading.set(false);
+          if (member.userId === this.authService.currentUser()?.id) {
+            this.authService.checkAuth().subscribe();
+          }
+        },
+        error: (err) => {
+          this.errorMessage.set(
+            err?.error?.message || `Failed to update default organisation for ${member.userName}`,
+          );
+          this.isLoading.set(false);
+        },
+      });
+  }
+
+  updateMemberRolesInOrg(member: OrganizationMember, roleIds: string[]): void {
+    const org = this.orgDetail;
+    if (!org) return;
+    if ((member.roles || []).some((r) => r.toUpperCase() === 'SUPER_ADMIN') && !this.authService.isSuperAdmin()) {
+      return;
+    }
+
+    this.isLoading.set(true);
+    this.adminService.setOrganizationMemberRoles(org.id, member.userId, roleIds).subscribe({
+      next: (updatedRoles) => {
+        const codes = updatedRoles.map((r) => r.code.toUpperCase());
+        this.orgMembers.update((list) =>
+          list.map((m) => (m.userId === member.userId ? { ...m, roles: codes } : m)),
+        );
+        this.feedbackMessage.set(`Updated roles for ${member.userName}`);
+        this.isLoading.set(false);
+        this.loadUsers();
+      },
+      error: (err) => {
+        this.errorMessage.set(
+          err?.error?.message || `Failed to update roles for ${member.userName}`,
+        );
+        this.isLoading.set(false);
+      },
+    });
+  }
+
+  loadOrgDetailsAndMembers(orgId: string): void {
+    this.isDetailLoading.set(true);
+    this.adminService.getOrganizationById(orgId).subscribe({
+      next: (freshOrg) => {
+        if (this.orgDetail?.id === orgId && freshOrg) {
+          this.selectedDetailItem.set(freshOrg);
+        }
       },
       error: () => {
-        this.orgInvitations.set([]);
+        // Keep cached summary if refresh fails
       },
     });
+    this.loadOrgMembers(orgId);
   }
 
-  handleSendOrgInvitation(payload: { email: string; roleId?: string; roleCode?: string }): void {
-    const org = this.orgDetail;
-    if (!org) return;
-
-    this.isLoading.set(true);
-    this.adminService.createOrganizationInvitation(org.id, payload).subscribe({
-      next: (invitation) => {
-        this.orgInvitations.update((list) => [invitation, ...list]);
-        this.feedbackMessage.set(`Invitation sent to ${payload.email}`);
-        this.isLoading.set(false);
+  loadOrgMembers(orgId: string): void {
+    this.isDetailLoading.set(true);
+    this.adminService.getOrganizationMembers(orgId).subscribe({
+      next: (members) => {
+        this.orgMembers.set(members || []);
+        this.isDetailLoading.set(false);
       },
-      error: (err) => {
-        this.errorMessage.set(err?.error?.message || `Failed to send invitation to ${payload.email}`);
-        this.isLoading.set(false);
-      },
-    });
-  }
-
-  handleCancelOrgInvitation(invitationId: string): void {
-    const org = this.orgDetail;
-    if (!org) return;
-
-    this.isLoading.set(true);
-    this.adminService.cancelOrganizationInvitation(org.id, invitationId).subscribe({
-      next: () => {
-        this.orgInvitations.update((list) => list.filter((inv) => inv.id !== invitationId));
-        this.feedbackMessage.set('Invitation canceled successfully');
-        this.isLoading.set(false);
-      },
-      error: (err) => {
-        this.errorMessage.set(err?.error?.message || 'Failed to cancel invitation');
-        this.isLoading.set(false);
+      error: () => {
+        this.orgMembers.set([]);
+        this.isDetailLoading.set(false);
       },
     });
   }
@@ -1464,29 +1568,27 @@ export class AdminComponent implements OnInit {
       return;
     }
 
-    this.isLoading.set(true);
     const formVal = this.createOrgForm.value;
-    this.adminService
-      .createOrganization({
-        name: formVal.name,
-        slug: formVal.slug.toLowerCase().trim(),
-      })
-      .subscribe({
-        next: () => {
-          this.feedbackMessage.set('Organisation created successfully');
-          this.showCreateOrgModal.set(false);
-          this.loadOrganizations();
-        },
-        error: (err) => {
-          this.errorMessage.set(err?.error?.message || 'Failed to create organisation');
-          this.isLoading.set(false);
-        },
-      });
+    this.handleCreateOrgSubmit({
+      name: formVal.name,
+      slug: formVal.slug.toLowerCase().trim(),
+    });
   }
 
-  handleCreateOrgSubmit(payload: { name: string; slug: string }): void {
-    this.createOrgForm.patchValue(payload);
-    this.submitCreateOrg();
+  handleCreateOrgSubmit(payload: CreateOrganizationPayload): void {
+    this.isLoading.set(true);
+    this.adminService.createOrganization(payload).subscribe({
+      next: () => {
+        this.feedbackMessage.set('Organisation created successfully');
+        this.showCreateOrgModal.set(false);
+        this.loadOrganizations();
+        this.authService.loadUserOrganizations().subscribe();
+      },
+      error: (err) => {
+        this.errorMessage.set(err?.error?.message || 'Failed to create organisation');
+        this.isLoading.set(false);
+      },
+    });
   }
 
   openEditOrg(org: AdminOrganization): void {
@@ -1505,28 +1607,61 @@ export class AdminComponent implements OnInit {
       return;
     }
 
-    this.isLoading.set(true);
-    this.adminService
-      .updateOrganization(org.id, {
-        name: this.editOrgForm.value.name,
-        slug: this.editOrgForm.value.slug.toLowerCase().trim(),
-      })
-      .subscribe({
-        next: () => {
-          this.feedbackMessage.set('Organisation updated successfully');
-          this.showEditOrgModal.set(false);
-          this.loadOrganizations();
-        },
-        error: (err) => {
-          this.errorMessage.set(err?.error?.message || 'Failed to update organisation');
-          this.isLoading.set(false);
-        },
-      });
+    this.handleEditOrgSubmit({
+      name: this.editOrgForm.value.name,
+      slug: this.editOrgForm.value.slug.toLowerCase().trim(),
+    });
   }
 
-  handleEditOrgSubmit(payload: { name: string; slug: string }): void {
-    this.editOrgForm.patchValue(payload);
-    this.submitEditOrg();
+  handleEditOrgSubmit(payload: UpdateOrganizationPayload): void {
+    const org = this.selectedOrg();
+    if (!org) return;
+
+    this.isLoading.set(true);
+    this.adminService.updateOrganization(org.id, payload).subscribe({
+      next: (updatedOrg) => {
+        this.feedbackMessage.set('Organisation updated successfully');
+        this.showEditOrgModal.set(false);
+        if (this.orgDetail?.id === updatedOrg.id) {
+          this.selectedDetailItem.set(updatedOrg);
+          this.loadOrgMembers(updatedOrg.id);
+        }
+        this.loadOrganizations();
+        this.authService.loadUserOrganizations().subscribe();
+      },
+      error: (err) => {
+        this.errorMessage.set(err?.error?.message || 'Failed to update organisation');
+        this.isLoading.set(false);
+      },
+    });
+  }
+
+  updateOrgStatus(org: AdminOrganization, status: OrganizationStatus): void {
+    this.isLoading.set(true);
+    this.adminService.updateOrganizationStatus(org.id, status).subscribe({
+      next: (updatedOrg) => {
+        this.organizations.update((list) =>
+          list.map((o) => (o.id === org.id ? updatedOrg : o)),
+        );
+        this.organizationsDataSource.data = this.organizations();
+        this.applyOrgsFilter();
+        if (this.orgDetail?.id === org.id) {
+          this.selectedDetailItem.set(updatedOrg);
+        }
+        this.feedbackMessage.set(`Organisation status updated to ${status}`);
+        this.isLoading.set(false);
+      },
+      error: (err) => {
+        this.errorMessage.set(err?.error?.message || 'Failed to update organisation status');
+        this.isLoading.set(false);
+      },
+    });
+  }
+
+  toggleOrgStatus(org: AdminOrganization): void {
+    const nextStatus: OrganizationStatus =
+      (org.status || 'ACTIVE') === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+    this.updateOrgStatus(org, nextStatus);
   }
 
   // --- Deletion Flow ---
@@ -1585,6 +1720,12 @@ export class AdminComponent implements OnInit {
       next: () => {
         this.feedbackMessage.set(`${target.name} deleted successfully`);
         this.showDeleteModal.set(false);
+        if (target.type === 'organization' && this.orgDetail?.id === target.id) {
+          this.closeDetailsPage();
+        }
+        if (target.type === 'organization') {
+          this.authService.loadUserOrganizations().subscribe();
+        }
         this.deleteTarget.set(null);
         this.refreshCurrentSlice();
       },

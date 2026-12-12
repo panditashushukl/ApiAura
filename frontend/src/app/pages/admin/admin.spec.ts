@@ -12,6 +12,7 @@ import {
   AdminPermission,
   AdminRole,
   AdminUser,
+  OrganizationMember,
 } from '../../core/models/admin.models';
 
 describe('AdminComponent', () => {
@@ -97,8 +98,38 @@ describe('AdminComponent', () => {
     {
       id: 'o-1',
       name: 'ApiAura Org',
+      legalName: 'ApiAura Systems Pvt. Ltd.',
       slug: 'apiaura-org',
+      description: 'Enterprise API platform',
+      email: 'ops@apiaura.io',
+      phone: '+91 9876543210',
+      websiteUrl: 'https://apiaura.io',
+      industry: 'Developer Tools',
+      companySize: '51-200',
+      taxId: 'TAX-1234',
+      registrationNumber: 'REG-5678',
+      addressLine1: '101 Tech Park',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      postalCode: '560001',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      status: 'ACTIVE',
       ownerId: 'u-1',
+    },
+  ];
+
+  const mockOrgMembers: OrganizationMember[] = [
+    {
+      id: 'om-1',
+      organizationId: 'o-1',
+      organizationName: 'ApiAura Org',
+      userId: 'u-1',
+      userName: 'Alpha Admin',
+      userEmail: 'admin@aura.io',
+      status: 'ACTIVE',
+      defaultOrganization: true,
+      roles: ['ADMIN'],
     },
   ];
 
@@ -125,21 +156,16 @@ describe('AdminComponent', () => {
       revokePermissionFromRole: () => of(void 0),
       createPermission: () => of(mockPermissions[0]),
       deletePermission: () => of(void 0),
+      getOrganizationById: () => of(mockOrgs[0]),
       createOrganization: () => of(mockOrgs[0]),
       updateOrganization: () => of(mockOrgs[0]),
+      updateOrganizationStatus: () => of(mockOrgs[0]),
       deleteOrganization: () => of(void 0),
-      getOrganizationInvitations: () => of([]),
-      createOrganizationInvitation: () =>
-        of({
-          id: 'inv-1',
-          email: 'colleague@aura.io',
-          roleCode: 'MEMBER',
-          status: 'PENDING',
-          organizationId: 'o-1',
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date().toISOString(),
-        }),
-      cancelOrganizationInvitation: () => of(void 0),
+      getOrganizationMembers: () => of(mockOrgMembers),
+      addOrganizationMember: () => of(mockOrgMembers[0]),
+      updateOrganizationMember: () => of(mockOrgMembers[0]),
+      removeOrganizationMember: () => of(void 0),
+      setOrganizationMemberRoles: () => of(mockRoles),
     };
 
     await TestBed.configureTestingModule({
@@ -449,6 +475,9 @@ describe('AdminComponent', () => {
     expect(detailsPanel).toBeTruthy();
     expect(detailsPanel.textContent).toContain('ORGANIZATION Details');
     expect(detailsPanel.textContent).toContain('apiaura-org');
+    expect(detailsPanel.textContent).toContain('ApiAura Systems Pvt. Ltd.');
+    expect(detailsPanel.textContent).toContain('Developer Tools');
+    expect(detailsPanel.textContent).toContain('TAX-1234');
     expect(detailsPanel.textContent).toContain('Organisation Administrator');
     expect(detailsPanel.textContent).toContain('Alpha Admin');
   });
@@ -531,7 +560,93 @@ describe('AdminComponent', () => {
     expect(revokeSpy).toHaveBeenCalledWith('r-1', 'p-1');
   });
 
-  it('should allow searching candidate users and assigning user and role to an organisation', () => {
+  it('should filter organizations by status and extended fields and support status toggles', () => {
+    const fixture = TestBed.createComponent(AdminComponent);
+    fixture.detectChanges();
+
+    const comp = fixture.componentInstance;
+    const secondOrg: AdminOrganization = {
+      id: 'o-2',
+      name: 'Beta Cloud',
+      legalName: 'Beta Cloud LLC',
+      slug: 'beta-cloud',
+      industry: 'FinTech',
+      city: 'Mumbai',
+      status: 'SUSPENDED',
+    };
+    comp.organizations.set([...mockOrgs, secondOrg]);
+    comp.organizationsDataSource.data = [...mockOrgs, secondOrg];
+
+    comp.setSlice('organizations');
+    comp.orgStatusFilter.set('SUSPENDED');
+    comp['applyOrgsFilter']();
+    expect(comp.organizationsDataSource.filteredData.map((o) => o.id)).toEqual(['o-2']);
+
+    comp.orgStatusFilter.set('ALL');
+    comp.searchFilter.set('FinTech');
+    comp['applyOrgsFilter']();
+    expect(comp.organizationsDataSource.filteredData.map((o) => o.id)).toEqual(['o-2']);
+
+    const statusSpy = vi.spyOn(adminService, 'updateOrganizationStatus').mockReturnValue(
+      of({ ...mockOrgs[0], status: 'SUSPENDED' }),
+    );
+    comp.toggleOrgStatus(mockOrgs[0]);
+    expect(statusSpy).toHaveBeenCalledWith('o-1', 'SUSPENDED');
+    expect(comp.feedbackMessage()).toBe('Organisation status updated to SUSPENDED');
+  });
+
+  it('should create and update organizations with extended metadata fields', () => {
+    const fixture = TestBed.createComponent(AdminComponent);
+    fixture.detectChanges();
+
+    const comp = fixture.componentInstance;
+    const createSpy = vi.spyOn(adminService, 'createOrganization');
+
+    comp.handleCreateOrgSubmit({
+      name: 'Gamma Robotics',
+      slug: 'gamma-robotics',
+      legalName: 'Gamma Robotics Pvt. Ltd.',
+      industry: 'Robotics',
+      companySize: '11-50',
+      email: 'contact@gamma.io',
+      taxId: 'GST-GAMMA',
+      city: 'Pune',
+      country: 'India',
+    });
+
+    expect(createSpy).toHaveBeenCalledWith({
+      name: 'Gamma Robotics',
+      slug: 'gamma-robotics',
+      legalName: 'Gamma Robotics Pvt. Ltd.',
+      industry: 'Robotics',
+      companySize: '11-50',
+      email: 'contact@gamma.io',
+      taxId: 'GST-GAMMA',
+      city: 'Pune',
+      country: 'India',
+    });
+
+    const updateSpy = vi.spyOn(adminService, 'updateOrganization');
+    comp.openEditOrg(mockOrgs[0]);
+    comp.handleEditOrgSubmit({
+      name: 'ApiAura Updated',
+      slug: 'apiaura-org',
+      status: 'INACTIVE',
+      ownerId: 'u-2',
+      city: 'Hyderabad',
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith('o-1', {
+      name: 'ApiAura Updated',
+      slug: 'apiaura-org',
+      status: 'INACTIVE',
+      ownerId: 'u-2',
+      city: 'Hyderabad',
+    });
+    expect(comp.feedbackMessage()).toBe('Organisation updated successfully');
+  });
+
+  it('should allow searching candidate users and adding member via OrganizationMemberController', () => {
     const fixture = TestBed.createComponent(AdminComponent);
     fixture.detectChanges();
 
@@ -539,7 +654,6 @@ describe('AdminComponent', () => {
     comp.openDetailsPage('organization', mockOrgs[0]);
     fixture.detectChanges();
 
-    // Set up users with explicit organizationId
     comp.users.set([
       {
         id: 'u-1',
@@ -569,10 +683,10 @@ describe('AdminComponent', () => {
     ]);
     fixture.detectChanges();
 
-    // Verify currentOrgMembers has u-1
-    expect(comp.currentOrgMembers().map((u) => u.id)).toEqual(['u-1']);
+    // currentOrgMembers comes from OrganizationMemberResponse list (u-1)
+    expect(comp.currentOrgMembers().map((m) => m.userId)).toEqual(['u-1']);
 
-    // Candidate users should include u-2 and u-3
+    // Candidate users exclude users already in orgMembers (u-2, u-3)
     expect(comp.candidateUsersForOrg().map((u) => u.id)).toEqual(['u-2', 'u-3']);
 
     // Search candidate by mobile number
@@ -580,29 +694,42 @@ describe('AdminComponent', () => {
     expect(comp.candidateUsersForOrg().length).toBe(1);
     expect(comp.candidateUsersForOrg()[0].id).toBe('u-2');
 
-    // Select candidate u-2
+    // Select candidate, role, status, defaultOrg
     comp.selectAssignUser(comp.candidateUsersForOrg()[0]);
-    expect(comp.selectedAssignUser()?.id).toBe('u-2');
-    expect(comp.assignUserDropdownOpen()).toBe(false);
-
-    // Select role r-1
     comp.selectedAssignRoleId.set('r-1');
+    comp.selectedAssignMemberStatus.set('PENDING');
+    comp.selectedAssignDefaultOrg.set(true);
 
-    const updateSpy = vi.spyOn(adminService, 'updateUser');
-    const setRolesSpy = vi.spyOn(adminService, 'setUserRoles');
+    const addMemberSpy = vi.spyOn(adminService, 'addOrganizationMember').mockReturnValue(
+      of({
+        id: 'om-2',
+        organizationId: 'o-1',
+        organizationName: 'ApiAura Org',
+        userId: 'u-2',
+        userName: 'Candidate User',
+        userEmail: 'candidate@aura.io',
+        status: 'PENDING',
+        defaultOrganization: true,
+        roles: ['ADMIN'],
+      }),
+    );
 
     comp.assignUserToCurrentOrg();
 
-    expect(updateSpy).toHaveBeenCalledWith('u-2', {
-      organizationId: 'o-1',
+    expect(addMemberSpy).toHaveBeenCalledWith('o-1', {
+      userId: 'u-2',
+      status: 'PENDING',
+      defaultOrganization: true,
       roleIds: ['r-1'],
     });
     expect(comp.selectedAssignUser()).toBeNull();
     expect(comp.selectedAssignRoleId()).toBe('');
-    expect(comp.feedbackMessage()).toContain('Successfully assigned Candidate User to ApiAura Org');
+    expect(comp.selectedAssignMemberStatus()).toBe('ACTIVE');
+    expect(comp.selectedAssignDefaultOrg()).toBe(false);
+    expect(comp.feedbackMessage()).toContain('Successfully added Candidate User to ApiAura Org');
   });
 
-  it('should allow changing member role and removing member from organisation', () => {
+  it('should update member status, default organization, roles, and remove member via OrganizationMemberController', () => {
     const fixture = TestBed.createComponent(AdminComponent);
     fixture.detectChanges();
 
@@ -610,24 +737,42 @@ describe('AdminComponent', () => {
     comp.openDetailsPage('organization', mockOrgs[0]);
     fixture.detectChanges();
 
-    const member: AdminUser = {
-      id: 'u-1',
-      name: 'Alpha Member',
-      email: 'member@aura.io',
+    const member: OrganizationMember = {
+      id: 'om-2',
       organizationId: 'o-1',
+      organizationName: 'ApiAura Org',
+      userId: 'u-2',
+      userName: 'Beta Member',
+      userEmail: 'beta@aura.io',
       status: 'ACTIVE',
+      defaultOrganization: false,
       roles: ['ADMIN'],
     };
+    comp.orgMembers.set([member]);
 
-    const setRolesSpy = vi.spyOn(adminService, 'setUserRoles');
-    comp.changeMemberRole(member, 'r-2');
-    expect(setRolesSpy).toHaveBeenCalledWith('u-1', ['r-2']);
-    expect(comp.feedbackMessage()).toContain('Updated role for Alpha Member');
+    const updateMemberSpy = vi.spyOn(adminService, 'updateOrganizationMember').mockReturnValue(
+      of({ ...member, status: 'SUSPENDED' }),
+    );
+    comp.updateMemberStatusInOrg(member, 'SUSPENDED');
+    expect(updateMemberSpy).toHaveBeenCalledWith('o-1', 'u-2', { status: 'SUSPENDED' });
+    expect(comp.feedbackMessage()).toContain('membership status to SUSPENDED');
 
-    const updateSpy = vi.spyOn(adminService, 'updateUser');
-    comp.removeUserFromOrg(member);
-    expect(updateSpy).toHaveBeenCalledWith('u-1', { clearOrganization: true });
-    expect(comp.feedbackMessage()).toContain('Removed Alpha Member from ApiAura Org');
+    updateMemberSpy.mockReturnValue(of({ ...member, defaultOrganization: true }));
+    comp.toggleMemberDefaultOrg(member);
+    expect(updateMemberSpy).toHaveBeenCalledWith('o-1', 'u-2', { defaultOrganization: true });
+
+    const setRolesSpy = vi
+      .spyOn(adminService, 'setOrganizationMemberRoles')
+      .mockReturnValue(of([mockRoles[1]]));
+    comp.updateMemberRolesInOrg(member, ['r-2']);
+    expect(setRolesSpy).toHaveBeenCalledWith('o-1', 'u-2', ['r-2']);
+    expect(comp.feedbackMessage()).toContain('Updated roles for Beta Member');
+
+    const removeMemberSpy = vi.spyOn(adminService, 'removeOrganizationMember');
+    comp.removeMemberFromOrg(member);
+    expect(removeMemberSpy).toHaveBeenCalledWith('o-1', 'u-2');
+    expect(comp.orgMembers().length).toBe(0);
+    expect(comp.feedbackMessage()).toContain('Removed Beta Member from ApiAura Org');
   });
 
   it('should support searching and selecting multiple organisations in Edit User modal without roles', () => {
@@ -778,45 +923,23 @@ describe('AdminComponent', () => {
     expect(compiled.textContent).toContain('comp');
   });
 
-  it('should load invitations when opening organization details and handle sending & cancelling invitations', () => {
+  it('should load organization details and members when opening organization details', () => {
     const fixture = TestBed.createComponent(AdminComponent);
     fixture.detectChanges();
 
     const comp = fixture.componentInstance;
     const org = mockOrgs[0];
 
-    const getInvitesSpy = vi.spyOn(adminService, 'getOrganizationInvitations').mockReturnValue(
-      of([
-        {
-          id: 'inv-existing',
-          email: 'existing@aura.io',
-          status: 'PENDING',
-          organizationId: org.id,
-          createdAt: new Date().toISOString(),
-          expiresAt: new Date().toISOString(),
-        },
-      ]),
-    );
+    const getByIdSpy = vi.spyOn(adminService, 'getOrganizationById').mockReturnValue(of(org));
+    const getMembersSpy = vi
+      .spyOn(adminService, 'getOrganizationMembers')
+      .mockReturnValue(of(mockOrgMembers));
 
     comp.openDetailsPage('organization', org);
-    expect(getInvitesSpy).toHaveBeenCalledWith(org.id);
-    expect(comp.orgInvitations().length).toBe(1);
-    expect(comp.orgInvitations()[0].email).toBe('existing@aura.io');
-
-    const createInviteSpy = vi.spyOn(adminService, 'createOrganizationInvitation');
-    comp.handleSendOrgInvitation({ email: 'newcolleague@aura.io', roleCode: 'MEMBER' });
-    expect(createInviteSpy).toHaveBeenCalledWith(org.id, {
-      email: 'newcolleague@aura.io',
-      roleCode: 'MEMBER',
-    });
-    expect(comp.orgInvitations().length).toBe(2);
-    expect(comp.feedbackMessage()).toBe('Invitation sent to newcolleague@aura.io');
-
-    const cancelInviteSpy = vi.spyOn(adminService, 'cancelOrganizationInvitation');
-    comp.handleCancelOrgInvitation('inv-existing');
-    expect(cancelInviteSpy).toHaveBeenCalledWith(org.id, 'inv-existing');
-    expect(comp.orgInvitations().some((i) => i.id === 'inv-existing')).toBe(false);
-    expect(comp.feedbackMessage()).toBe('Invitation canceled successfully');
+    expect(getByIdSpy).toHaveBeenCalledWith(org.id);
+    expect(getMembersSpy).toHaveBeenCalledWith(org.id);
+    expect(comp.orgMembers().length).toBe(1);
+    expect(comp.orgMembers()[0].userEmail).toBe('admin@aura.io');
   });
 
   it('should not show the SUPER_ADMIN role or allow super admin actions to other admins', () => {

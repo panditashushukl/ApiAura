@@ -88,51 +88,104 @@ export interface CreatePermissionPayload {
   description?: string;
 }
 
+export type OrganizationStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+export type OrganizationMemberStatus = 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING';
+
+export interface PageResponse<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  first: boolean;
+  last: boolean;
+}
+
 export interface AdminOrganization {
   id: string;
   name: string;
+  legalName?: string;
   slug: string;
+  description?: string;
+  email?: string;
+  phone?: string;
+  websiteUrl?: string;
+  logoUrl?: string;
+  industry?: string;
+  companySize?: string;
+  taxId?: string;
+  registrationNumber?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  timezone?: string;
   ownerId?: string;
+  status?: OrganizationStatus;
   createdAt?: string;
   updatedAt?: string;
 }
 
-export interface CreateOrganizationPayload {
+export interface OrganizationMetadataFields {
+  legalName?: string;
+  description?: string;
+  email?: string;
+  phone?: string;
+  websiteUrl?: string;
+  logoUrl?: string;
+  industry?: string;
+  companySize?: string;
+  taxId?: string;
+  registrationNumber?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  timezone?: string;
+}
+
+export interface CreateOrganizationPayload extends OrganizationMetadataFields {
   name: string;
   slug: string;
 }
 
-export interface UpdateOrganizationPayload {
+export interface UpdateOrganizationPayload extends OrganizationMetadataFields {
   name?: string;
   slug?: string;
+  status?: OrganizationStatus;
   ownerId?: string;
 }
 
-export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CANCELLED';
-
-export interface OrganizationInvitation {
+export interface OrganizationMember {
   id: string;
   organizationId: string;
   organizationName?: string;
-  organizationSlug?: string;
-  email: string;
-  roleId?: string;
-  roleName?: string;
-  roleCode?: string;
-  invitedById?: string;
-  inviterName?: string;
-  status: InvitationStatus;
-  invitedAt?: string;
-  expiresAt?: string;
-  respondedAt?: string;
-  token?: string;
-  invitationUrl?: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  status: OrganizationMemberStatus;
+  defaultOrganization: boolean;
+  invitedByUserId?: string;
+  joinedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  roles?: string[];
 }
 
-export interface CreateInvitationPayload {
-  email: string;
-  roleId?: string;
-  roleCode?: string;
+export interface AddOrganizationMemberPayload {
+  userId: string;
+  status?: OrganizationMemberStatus;
+  defaultOrganization?: boolean;
+  roleIds?: string[];
+}
+
+export interface UpdateOrganizationMemberPayload {
+  status?: OrganizationMemberStatus;
+  defaultOrganization?: boolean;
 }
 
 
