@@ -1,13 +1,18 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, map } from 'rxjs';
+import { Observable, map, tap } from 'rxjs';
 import { environment } from '../../../environments/environment.development';
 import { ApiResponse } from '../models/auth.models';
 import {
+  ActivityAuditLogDto,
   ApiEndpointDto,
+  AuditAction,
+  AuditEntityType,
+  AuditPageResponse,
   CreateApiEndpointPayload,
   CreateEnvironmentPayload,
   CreateFolderPayload,
+  CreateMonitorPayload,
   CreateProjectPayload,
   CreateScriptPayload,
   CreateTestCasePayload,
@@ -16,12 +21,15 @@ import {
   ExecuteHttpPayload,
   ExecuteSavedApiPayload,
   ExecuteWorkflowPayload,
+  ExecutionLogDto,
   FolderDto,
   HttpExecutionResponse,
   ProjectDto,
   ProjectMemberDto,
+  ProjectMemberRole,
   ScriptDto,
   TestCaseDto,
+  TestSuiteRunResponse,
   UpdateApiEndpointPayload,
   UpdateEnvironmentPayload,
   UpdateFolderPayload,
@@ -31,6 +39,7 @@ import {
   UpdateWorkflowPayload,
   WorkflowDto,
   WorkflowExecutionResponse,
+  WorkflowMonitorDto,
 } from '../models/workspace.models';
 
 @Injectable({
@@ -39,13 +48,22 @@ import {
 export class WorkspaceService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiBaseUrl;
+  readonly projects = signal<ProjectDto[]>([]);
   readonly activeProjectId = signal<string | null>(null);
 
   // Projects
   getMyProjects(): Observable<ProjectDto[]> {
     return this.http
       .get<ApiResponse<ProjectDto[]>>(`${this.baseUrl}/projects`, { withCredentials: true })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((list) => {
+          this.projects.set(list);
+          if (list.length > 0 && (!this.activeProjectId() || !list.some((p) => p.id === this.activeProjectId()))) {
+            this.activeProjectId.set(list[0].id);
+          }
+        }),
+      );
   }
 
   createProject(payload: CreateProjectPayload): Observable<ProjectDto> {
@@ -68,6 +86,25 @@ export class WorkspaceService {
         withCredentials: true,
       })
       .pipe(map((res) => res.data));
+  }
+
+  addProjectMember(
+    projectId: string,
+    payload: { email?: string; userId?: string; role: ProjectMemberRole },
+  ): Observable<ProjectMemberDto> {
+    return this.http
+      .post<ApiResponse<ProjectMemberDto>>(`${this.baseUrl}/projects/${projectId}/members`, payload, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  removeProjectMember(projectId: string, userId: string): Observable<void> {
+    return this.http
+      .delete<ApiResponse<void>>(`${this.baseUrl}/projects/${projectId}/members/${userId}`, {
+        withCredentials: true,
+      })
+      .pipe(map(() => undefined));
   }
 
   deleteProject(projectId: string): Observable<void> {
@@ -297,5 +334,156 @@ export class WorkspaceService {
         { withCredentials: true },
       )
       .pipe(map((res) => res.data));
+  }
+
+  // Test Runner
+  runApiTests(apiId: string, environmentId?: string | null): Observable<TestSuiteRunResponse> {
+    let params = new HttpParams();
+    if (environmentId) params = params.set('environmentId', environmentId);
+    return this.http
+      .post<ApiResponse<TestSuiteRunResponse>>(
+        `${this.baseUrl}/test-cases/api/${apiId}/run`,
+        {},
+        { params, withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  // Execution History
+  getExecutionLogs(projectId?: string | null): Observable<ExecutionLogDto[]> {
+    let params = new HttpParams();
+    if (projectId) params = params.set('projectId', projectId);
+    return this.http
+      .get<ApiResponse<ExecutionLogDto[]>>(`${this.baseUrl}/execution-logs`, {
+        params,
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  clearExecutionLogs(projectId: string): Observable<void> {
+    return this.http
+      .delete<ApiResponse<void>>(`${this.baseUrl}/execution-logs/project/${projectId}`, {
+        withCredentials: true,
+      })
+      .pipe(map(() => undefined));
+  }
+
+  // Import / Export
+  importCollection(
+    projectId: string,
+    format: 'POSTMAN' | 'OPENAPI',
+    content: string,
+  ): Observable<{ foldersCreated: number; apisCreated: number }> {
+    return this.http
+      .post<ApiResponse<{ foldersCreated: number; apisCreated: number }>>(
+        `${this.baseUrl}/import-export/projects/${projectId}/import`,
+        { format, content },
+        { withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  exportCollection(projectId: string): Observable<Record<string, unknown>> {
+    return this.http
+      .get<ApiResponse<Record<string, unknown>>>(
+        `${this.baseUrl}/import-export/projects/${projectId}/export`,
+        { withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  // Scheduled Monitors
+  getMonitorsByProject(projectId: string): Observable<WorkflowMonitorDto[]> {
+    return this.http
+      .get<ApiResponse<WorkflowMonitorDto[]>>(`${this.baseUrl}/monitors/project/${projectId}`, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  createMonitor(payload: CreateMonitorPayload): Observable<WorkflowMonitorDto> {
+    return this.http
+      .post<ApiResponse<WorkflowMonitorDto>>(`${this.baseUrl}/monitors`, payload, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  toggleMonitor(monitorId: string, enabled: boolean): Observable<WorkflowMonitorDto> {
+    const params = new HttpParams().set('enabled', String(enabled));
+    return this.http
+      .patch<ApiResponse<WorkflowMonitorDto>>(
+        `${this.baseUrl}/monitors/${monitorId}/toggle`,
+        {},
+        { params, withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  deleteMonitor(monitorId: string): Observable<void> {
+    return this.http
+      .delete<ApiResponse<void>>(`${this.baseUrl}/monitors/${monitorId}`, {
+        withCredentials: true,
+      })
+      .pipe(map(() => undefined));
+  }
+
+  // Activity & Change Audit Logs (Admin / Super Admin)
+  getAuditProjects(): Observable<ProjectDto[]> {
+    return this.http
+      .get<ApiResponse<ProjectDto[]>>(`${this.baseUrl}/audit-logs/projects`, {
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  getProjectAuditLogs(
+    projectId: string,
+    filters?: {
+      entityType?: AuditEntityType | '';
+      actorRole?: string;
+      action?: AuditAction | '';
+      search?: string;
+      page?: number;
+      size?: number;
+    },
+  ): Observable<AuditPageResponse> {
+    let params = new HttpParams();
+    if (filters?.entityType) params = params.set('entityType', filters.entityType);
+    if (filters?.actorRole) params = params.set('actorRole', filters.actorRole);
+    if (filters?.action) params = params.set('action', filters.action);
+    if (filters?.search?.trim()) params = params.set('search', filters.search.trim());
+    params = params.set('page', String(filters?.page ?? 0));
+    params = params.set('size', String(filters?.size ?? 25));
+
+    return this.http
+      .get<ApiResponse<AuditPageResponse>>(`${this.baseUrl}/audit-logs/project/${projectId}`, {
+        params,
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  getEntityAuditLogs(
+    entityType: AuditEntityType,
+    entityId: string,
+    page = 0,
+    size = 20,
+  ): Observable<AuditPageResponse> {
+    const params = new HttpParams().set('page', String(page)).set('size', String(size));
+    return this.http
+      .get<ApiResponse<AuditPageResponse>>(
+        `${this.baseUrl}/audit-logs/entity/${entityType}/${entityId}`,
+        { params, withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  exportProjectAuditCsv(projectId: string): Observable<string> {
+    return this.http.get(`${this.baseUrl}/audit-logs/project/${projectId}/export`, {
+      withCredentials: true,
+      responseType: 'text',
+    });
   }
 }

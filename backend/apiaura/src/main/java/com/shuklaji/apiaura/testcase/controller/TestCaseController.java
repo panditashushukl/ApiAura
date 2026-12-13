@@ -5,6 +5,7 @@ import com.shuklaji.apiaura.common.security.SecurityUtils;
 import com.shuklaji.apiaura.testcase.dto.request.CreateTestCaseRequest;
 import com.shuklaji.apiaura.testcase.dto.request.UpdateTestCaseRequest;
 import com.shuklaji.apiaura.testcase.dto.response.TestCaseResponse;
+import com.shuklaji.apiaura.testcase.dto.response.TestSuiteRunResponse;
 import com.shuklaji.apiaura.testcase.service.TestCaseService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -70,5 +72,16 @@ public class TestCaseController {
     public ApiResponse<Void> delete(@PathVariable UUID testCaseId) {
         testCaseService.delete(testCaseId, SecurityUtils.getCurrentUserId());
         return ApiResponse.success("Test case deleted");
+    }
+
+    @PostMapping("/api/{apiId}/run")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<TestSuiteRunResponse> runByApi(
+            @PathVariable UUID apiId,
+            @RequestParam(required = false) UUID environmentId
+    ) {
+        return ApiResponse.success(
+                testCaseService.runByApi(apiId, SecurityUtils.getCurrentUserId(), environmentId)
+        );
     }
 }

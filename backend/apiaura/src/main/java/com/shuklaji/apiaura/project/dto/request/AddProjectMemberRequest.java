@@ -1,7 +1,6 @@
 package com.shuklaji.apiaura.project.dto.request;
 
 import com.shuklaji.apiaura.common.enums.ProjectMemberRole;
-import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -11,8 +10,9 @@ import java.util.UUID;
 @Setter
 public class AddProjectMemberRequest {
 
-    @NotNull(message = "User ID is required")
     private UUID userId;
+
+    private String email;
 
     private ProjectMemberRole role = ProjectMemberRole.MEMBER;
 }

@@ -3,8 +3,10 @@ import { Component, HostListener, OnInit, computed, effect, inject, signal } fro
 import { FormsModule } from '@angular/forms';
 import { LogoComponent } from '../../components/logo/logo';
 import {
+  ActivityAuditLogDto,
   ApiEndpointDto,
   EnvironmentDto,
+  ExecutionLogDto,
   FolderDto,
   HttpExecutionResponse,
   HttpMethod,
@@ -19,8 +21,30 @@ import { AuthModalService } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 
-type RequestTab = 'params' | 'headers' | 'body' | 'scripts' | 'tests';
-type ResponseTab = 'body' | 'headers';
+type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'tests';
+type ResponseTab = 'body' | 'headers' | 'scripts';
+type AuthType = 'NONE' | 'BEARER' | 'BASIC' | 'API_KEY';
+
+export interface RequestTabState {
+  tabId: string;
+  apiId: string | null;
+  folderId: string | null;
+  name: string;
+  method: HttpMethod;
+  url: string;
+  paramRows: KeyValuePair[];
+  headerRows: KeyValuePair[];
+  bodyText: string;
+  authType: AuthType;
+  authToken: string;
+  authUsername: string;
+  authPassword: string;
+  authApiKeyName: string;
+  authApiKeyValue: string;
+  authApiKeyIn: 'HEADER' | 'QUERY';
+  dirty: boolean;
+  response: HttpExecutionResponse | null;
+}
 
 @Component({
   selector: 'app-workspace',
@@ -36,8 +60,8 @@ export class WorkspaceComponent implements OnInit {
   readonly httpMethods: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
   // Collections & Selection
-  readonly projects = signal<ProjectDto[]>([]);
-  readonly selectedProjectId = signal<string | null>(null);
+  readonly projects = this.workspaceService.projects;
+  readonly selectedProjectId = this.workspaceService.activeProjectId;
   readonly currentProjectRole = signal<ProjectMemberRole | null>(null);
   readonly environments = signal<EnvironmentDto[]>([]);
   readonly selectedEnvironmentId = signal<string | null>(null);
@@ -46,7 +70,16 @@ export class WorkspaceComponent implements OnInit {
   readonly apisByFolder = signal<Record<string, ApiEndpointDto[]>>({});
   readonly selectedApi = signal<ApiEndpointDto | null>(null);
 
-  // Role-based RBAC permissions for the active project
+  // Left Panel Mode & History
+  readonly collectionsCollapsed = signal<boolean>(false);
+  readonly leftPanelMode = signal<'collections' | 'history'>('collections');
+  readonly executionLogs = signal<ExecutionLogDto[]>([]);
+
+  // Multi-Tab Request State
+  readonly openTabs = signal<RequestTabState[]>([this.createBlankTab()]);
+  readonly activeTabId = signal<string>(this.openTabs()[0].tabId);
+
+  // Role-based RBAC permissions
   readonly isProjectOwner = computed(
     () => this.currentProjectRole() === 'OWNER' || this.authService.isSuperAdmin(),
   );
@@ -62,8 +95,11 @@ export class WorkspaceComponent implements OnInit {
   readonly selectedProject = computed(
     () => this.projects().find((p) => p.id === this.selectedProjectId()) ?? null,
   );
+  readonly activeEnvironment = computed(
+    () => this.environments().find((e) => e.id === this.selectedEnvironmentId()) ?? null,
+  );
 
-  // Request Builder State
+  // Active Request Builder Signals (synced with active tab)
   readonly requestName = signal<string>('Untitled Request');
   readonly method = signal<HttpMethod>('GET');
   readonly url = signal<string>('https://jsonplaceholder.typicode.com/todos/1');
@@ -72,6 +108,13 @@ export class WorkspaceComponent implements OnInit {
     { key: 'Content-Type', value: 'application/json', enabled: true },
   ]);
   readonly bodyText = signal<string>('');
+  readonly authType = signal<AuthType>('NONE');
+  readonly authToken = signal<string>('');
+  readonly authUsername = signal<string>('');
+  readonly authPassword = signal<string>('');
+  readonly authApiKeyName = signal<string>('X-API-Key');
+  readonly authApiKeyValue = signal<string>('');
+  readonly authApiKeyIn = signal<'HEADER' | 'QUERY'>('HEADER');
   readonly activeRequestTab = signal<RequestTab>('params');
 
   // Scripts & Test Cases for selected API
@@ -82,35 +125,46 @@ export class WorkspaceComponent implements OnInit {
   readonly newTestCaseName = signal<string>('');
   readonly newTestCaseStatus = signal<number>(200);
 
-  // Response State
+  // Response & Split Pane State
   readonly isSending = signal<boolean>(false);
   readonly executionResponse = signal<HttpExecutionResponse | null>(null);
   readonly activeResponseTab = signal<ResponseTab>('body');
+  readonly responseFormatMode = signal<'pretty' | 'raw'>('pretty');
+  readonly responseSearchQuery = signal<string>('');
+  readonly requestPaneHeight = signal<number>(230);
+  private isResizing = false;
+  private resizeStartY = 0;
+  private resizeStartHeight = 230;
+
   readonly isFullScreen = signal<boolean>(false);
+
+  // Code Snippet Modal
+  readonly showCodeModal = signal<boolean>(false);
+  readonly codeSnippetLang = signal<'curl' | 'fetch' | 'java'>('curl');
+
+  // Entity Change History Drawer
+  readonly showEntityHistoryDrawer = signal<boolean>(false);
+  readonly entityHistoryLogs = signal<ActivityAuditLogDto[]>([]);
 
   // UI Feedback & Modals
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
-  // Project Create / Edit Modal
   readonly showProjectModal = signal<boolean>(false);
   readonly editingProjectId = signal<string | null>(null);
   readonly projectFormName = signal<string>('');
   readonly projectFormBaseUrl = signal<string>('');
   readonly projectFormDesc = signal<string>('');
 
-  // Folder Create / Edit
   readonly showNewFolderInput = signal<boolean>(false);
   readonly newFolderName = signal<string>('');
   readonly editingFolderId = signal<string | null>(null);
   readonly editingFolderName = signal<string>('');
 
-  // API Create Modal
   readonly showNewApiModal = signal<boolean>(false);
   readonly newApiFolderId = signal<string | null>(null);
   readonly newApiName = signal<string>('');
 
-  // Environment Create / Edit Modal
   readonly showEnvModal = signal<boolean>(false);
   readonly editingEnvId = signal<string | null>(null);
   readonly envFormName = signal<string>('');
@@ -119,15 +173,38 @@ export class WorkspaceComponent implements OnInit {
   ]);
   readonly envFormDefault = signal<boolean>(false);
 
+  readonly detectedUrlVariables = computed(() => {
+    const matches = this.url().matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*}}/g);
+    const vars = this.activeEnvironment()?.variables || {};
+    const seen = new Set<string>();
+    const list: { name: string; resolved: string | null }[] = [];
+    for (const m of matches) {
+      const name = m[1];
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const val = vars[name];
+      list.push({ name, resolved: val != null ? String(val) : null });
+    }
+    return list;
+  });
+
   readonly formattedResponseBody = computed(() => {
     const res = this.executionResponse();
     if (!res?.body) return '';
-    try {
-      const parsed = JSON.parse(res.body);
-      return JSON.stringify(parsed, null, 2);
-    } catch {
-      return res.body;
+    let text = res.body;
+    if (this.responseFormatMode() === 'pretty') {
+      try {
+        text = JSON.stringify(JSON.parse(res.body), null, 2);
+      } catch {
+        text = res.body;
+      }
     }
+    const q = this.responseSearchQuery().trim().toLowerCase();
+    if (!q) return text;
+    return text
+      .split('\n')
+      .filter((line) => line.toLowerCase().includes(q))
+      .join('\n');
   });
 
   readonly responseHeaderEntries = computed(() => {
@@ -139,57 +216,236 @@ export class WorkspaceComponent implements OnInit {
     }));
   });
 
+  readonly generatedCodeSnippet = computed(() => {
+    const m = this.method();
+    const u = this.url().trim() || 'http://localhost:8080';
+    const headers = this.rowsToMap(this.headerRows());
+    const body = this.bodyText().trim();
+    const lang = this.codeSnippetLang();
+
+    if (lang === 'curl') {
+      const hdrFlags = Object.entries(headers)
+        .map(([k, v]) => `  -H '${k}: ${v}'`)
+        .join(' \\\n');
+      const bodyFlag = body && m !== 'GET' && m !== 'HEAD' ? ` \\\n  -d '${body.replace(/'/g, "\\'")}'` : '';
+      return `curl -X ${m} '${u}'${hdrFlags ? ' \\\n' + hdrFlags : ''}${bodyFlag}`;
+    }
+
+    if (lang === 'fetch') {
+      const opts: Record<string, unknown> = { method: m, headers };
+      if (body && m !== 'GET' && m !== 'HEAD') opts['body'] = body;
+      return `fetch('${u}', ${JSON.stringify(opts, null, 2)})\n  .then(res => res.json())\n  .then(console.log);`;
+    }
+
+    const hdrLines = Object.entries(headers)
+      .map(([k, v]) => `    .header("${k}", "${v}")`)
+      .join('\n');
+    return `HttpRequest request = HttpRequest.newBuilder()\n    .uri(URI.create("${u}"))\n${hdrLines ? hdrLines + '\n' : ''}    .method("${m}", ${body ? 'HttpRequest.BodyPublishers.ofString(...)' : 'HttpRequest.BodyPublishers.noBody()'})\n    .build();`;
+  });
+
   constructor() {
     effect(() => {
       if (this.authService.isAuthenticated()) {
-        this.loadProjects();
+        if (this.workspaceService.projects().length === 0) {
+          this.loadProjects();
+        }
       } else {
-        this.projects.set([]);
-        this.selectedProjectId.set(null);
         this.currentProjectRole.set(null);
         this.folders.set([]);
         this.environments.set([]);
+        this.executionLogs.set([]);
+      }
+    });
+
+    effect(() => {
+      const pid = this.workspaceService.activeProjectId();
+      if (this.authService.isAuthenticated() && pid) {
+        this.onProjectChanged(pid);
       }
     });
   }
 
   ngOnInit(): void {
-    if (this.authService.isAuthenticated()) {
+    if (this.authService.isAuthenticated() && this.workspaceService.projects().length === 0) {
       this.loadProjects();
     }
   }
 
   @HostListener('window:keydown.escape')
   onEscapeKey(): void {
-    if (this.isFullScreen()) {
-      this.isFullScreen.set(false);
-    }
+    if (this.isFullScreen()) this.isFullScreen.set(false);
+    if (this.showCodeModal()) this.showCodeModal.set(false);
+  }
+
+  @HostListener('window:mousemove', ['$event'])
+  onMouseMove(event: MouseEvent): void {
+    if (!this.isResizing) return;
+    const delta = event.clientY - this.resizeStartY;
+    const next = Math.max(120, Math.min(520, this.resizeStartHeight + delta));
+    this.requestPaneHeight.set(next);
+  }
+
+  @HostListener('window:mouseup')
+  onMouseUp(): void {
+    this.isResizing = false;
+  }
+
+  startResize(event: MouseEvent): void {
+    event.preventDefault();
+    this.isResizing = true;
+    this.resizeStartY = event.clientY;
+    this.resizeStartHeight = this.requestPaneHeight();
   }
 
   toggleFullScreen(): void {
     this.isFullScreen.update((v) => !v);
   }
 
+  openApiAuditHistory(): void {
+    const api = this.selectedApi();
+    if (!api) return;
+    this.showEntityHistoryDrawer.set(true);
+    this.workspaceService.getEntityAuditLogs('API', api.id, 0, 25).subscribe({
+      next: (page) => this.entityHistoryLogs.set(page.content),
+      error: () => this.entityHistoryLogs.set([]),
+    });
+  }
+
+  // Multi-Tab Management
+  private createBlankTab(): RequestTabState {
+    return {
+      tabId: 'tab-' + Math.random().toString(36).slice(2, 9),
+      apiId: null,
+      folderId: null,
+      name: 'Untitled Request',
+      method: 'GET',
+      url: 'https://jsonplaceholder.typicode.com/todos/1',
+      paramRows: [{ key: '', value: '', enabled: true }],
+      headerRows: [{ key: 'Content-Type', value: 'application/json', enabled: true }],
+      bodyText: '',
+      authType: 'NONE',
+      authToken: '',
+      authUsername: '',
+      authPassword: '',
+      authApiKeyName: 'X-API-Key',
+      authApiKeyValue: '',
+      authApiKeyIn: 'HEADER',
+      dirty: false,
+      response: null,
+    };
+  }
+
+  private persistCurrentTabState(): void {
+    const id = this.activeTabId();
+    this.openTabs.update((tabs) =>
+      tabs.map((t) =>
+        t.tabId === id
+          ? {
+              ...t,
+              name: this.requestName(),
+              method: this.method(),
+              url: this.url(),
+              paramRows: this.paramRows(),
+              headerRows: this.headerRows(),
+              bodyText: this.bodyText(),
+              authType: this.authType(),
+              authToken: this.authToken(),
+              authUsername: this.authUsername(),
+              authPassword: this.authPassword(),
+              authApiKeyName: this.authApiKeyName(),
+              authApiKeyValue: this.authApiKeyValue(),
+              authApiKeyIn: this.authApiKeyIn(),
+              response: this.executionResponse(),
+            }
+          : t,
+      ),
+    );
+  }
+
+  private loadTabState(tab: RequestTabState): void {
+    this.activeTabId.set(tab.tabId);
+    this.requestName.set(tab.name);
+    this.method.set(tab.method);
+    this.url.set(tab.url);
+    this.paramRows.set(tab.paramRows);
+    this.headerRows.set(tab.headerRows);
+    this.bodyText.set(tab.bodyText);
+    this.authType.set(tab.authType);
+    this.authToken.set(tab.authToken);
+    this.authUsername.set(tab.authUsername);
+    this.authPassword.set(tab.authPassword);
+    this.authApiKeyName.set(tab.authApiKeyName);
+    this.authApiKeyValue.set(tab.authApiKeyValue);
+    this.authApiKeyIn.set(tab.authApiKeyIn);
+    this.executionResponse.set(tab.response);
+
+    if (tab.apiId) {
+      const allApis = Object.values(this.apisByFolder()).flat();
+      const found = allApis.find((a) => a.id === tab.apiId) ?? null;
+      this.selectedApi.set(found);
+      this.loadApiExtras(tab.apiId);
+    } else {
+      this.selectedApi.set(null);
+      this.scripts.set([]);
+      this.testCases.set([]);
+    }
+  }
+
+  switchTab(tabId: string): void {
+    if (tabId === this.activeTabId()) return;
+    this.persistCurrentTabState();
+    const target = this.openTabs().find((t) => t.tabId === tabId);
+    if (target) this.loadTabState(target);
+  }
+
+  addNewTab(): void {
+    this.persistCurrentTabState();
+    const tab = this.createBlankTab();
+    this.openTabs.update((tabs) => [...tabs, tab]);
+    this.loadTabState(tab);
+  }
+
+  closeTab(tabId: string, event: Event): void {
+    event.stopPropagation();
+    const tabs = this.openTabs();
+    if (tabs.length === 1) {
+      const fresh = this.createBlankTab();
+      this.openTabs.set([fresh]);
+      this.loadTabState(fresh);
+      return;
+    }
+    const idx = tabs.findIndex((t) => t.tabId === tabId);
+    const remaining = tabs.filter((t) => t.tabId !== tabId);
+    this.openTabs.set(remaining);
+    if (tabId === this.activeTabId()) {
+      const next = remaining[Math.max(0, idx - 1)];
+      this.loadTabState(next);
+    }
+  }
+
+  markDirty(): void {
+    const id = this.activeTabId();
+    this.openTabs.update((tabs) => tabs.map((t) => (t.tabId === id ? { ...t, dirty: true } : t)));
+  }
+
   loadProjects(): void {
     this.workspaceService.getMyProjects().subscribe({
-      next: (list) => {
-        this.projects.set(list);
-        if (list.length > 0 && !this.selectedProjectId()) {
-          this.selectProject(list[0].id);
-        }
-      },
       error: (err) => this.showError(err?.error?.message || 'Failed to load projects'),
     });
   }
 
   selectProject(projectId: string): void {
-    this.selectedProjectId.set(projectId);
+    this.workspaceService.activeProjectId.set(projectId);
+  }
+
+  private onProjectChanged(projectId: string): void {
     this.selectedApi.set(null);
     this.apisByFolder.set({});
     this.currentProjectRole.set(null);
     this.loadProjectRole(projectId);
     this.loadEnvironments(projectId);
     this.loadFolders(projectId);
+    this.loadHistory(projectId);
   }
 
   loadProjectRole(projectId: string): void {
@@ -219,8 +475,7 @@ export class WorkspaceComponent implements OnInit {
     this.workspaceService.getFolders(projectId).subscribe({
       next: (list) => {
         this.folders.set(list);
-        const expanded = new Set(list.map((f) => f.id));
-        this.expandedFolderIds.set(expanded);
+        this.expandedFolderIds.set(new Set(list.map((f) => f.id)));
         list.forEach((folder) => this.loadApisForFolder(folder.id));
       },
       error: () => this.folders.set([]),
@@ -235,28 +490,85 @@ export class WorkspaceComponent implements OnInit {
     });
   }
 
+  loadHistory(projectId?: string | null): void {
+    this.workspaceService.getExecutionLogs(projectId).subscribe({
+      next: (logs) => this.executionLogs.set(logs),
+      error: () => this.executionLogs.set([]),
+    });
+  }
+
+  clearHistory(): void {
+    const pid = this.selectedProjectId();
+    if (!pid || !this.canEditProject()) return;
+    this.workspaceService.clearExecutionLogs(pid).subscribe({
+      next: () => {
+        this.executionLogs.set([]);
+        this.showStatus('Execution history cleared');
+      },
+    });
+  }
+
+  openHistoryEntry(log: ExecutionLogDto): void {
+    this.persistCurrentTabState();
+    const tab = this.createBlankTab();
+    tab.name = log.resolvedUrl;
+    tab.method = log.method;
+    tab.url = log.resolvedUrl;
+    tab.response = {
+      success: log.success,
+      method: log.method,
+      resolvedUrl: log.resolvedUrl,
+      statusCode: log.statusCode,
+      durationMs: log.durationMs,
+      sizeBytes: log.sizeBytes,
+      body: log.responseBody,
+      error: log.error,
+    };
+    this.openTabs.update((tabs) => [...tabs, tab]);
+    this.loadTabState(tab);
+  }
+
   toggleFolder(folderId: string): void {
     this.expandedFolderIds.update((set) => {
       const next = new Set(set);
-      if (next.has(folderId)) {
-        next.delete(folderId);
-      } else {
-        next.add(folderId);
-      }
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
       return next;
     });
   }
 
   selectApi(api: ApiEndpointDto): void {
+    const existing = this.openTabs().find((t) => t.apiId === api.id);
+    if (existing) {
+      this.switchTab(existing.tabId);
+      return;
+    }
+
+    this.persistCurrentTabState();
+    const auth = (api.authConfig || {}) as Record<string, string>;
+    const tab: RequestTabState = {
+      tabId: 'tab-' + Math.random().toString(36).slice(2, 9),
+      apiId: api.id,
+      folderId: api.folderId,
+      name: api.name,
+      method: api.method,
+      url: api.url,
+      paramRows: this.mapToRows(api.queryParams),
+      headerRows: this.mapToRows(api.headers),
+      bodyText: api.body ?? '',
+      authType: (auth['type'] as AuthType) || 'NONE',
+      authToken: auth['token'] || '',
+      authUsername: auth['username'] || '',
+      authPassword: auth['password'] || '',
+      authApiKeyName: auth['key'] || 'X-API-Key',
+      authApiKeyValue: auth['value'] || '',
+      authApiKeyIn: (auth['addTo'] as 'HEADER' | 'QUERY') || 'HEADER',
+      dirty: false,
+      response: null,
+    };
+    this.openTabs.update((tabs) => [...tabs, tab]);
     this.selectedApi.set(api);
-    this.requestName.set(api.name);
-    this.method.set(api.method);
-    this.url.set(api.url);
-    this.bodyText.set(api.body ?? '');
-    this.headerRows.set(this.mapToRows(api.headers));
-    this.paramRows.set(this.mapToRows(api.queryParams));
-    this.executionResponse.set(null);
-    this.loadApiExtras(api.id);
+    this.loadTabState(tab);
   }
 
   loadApiExtras(apiId: string): void {
@@ -271,16 +583,22 @@ export class WorkspaceComponent implements OnInit {
   }
 
   newAdHocRequest(): void {
-    this.selectedApi.set(null);
-    this.requestName.set('Untitled Request');
-    this.method.set('GET');
-    this.url.set('http://localhost:8080/api/v1/health');
-    this.paramRows.set([{ key: '', value: '', enabled: true }]);
-    this.headerRows.set([{ key: 'Content-Type', value: 'application/json', enabled: true }]);
-    this.bodyText.set('');
-    this.scripts.set([]);
-    this.testCases.set([]);
-    this.executionResponse.set(null);
+    this.addNewTab();
+  }
+
+  private buildAuthConfig(): Record<string, unknown> {
+    const t = this.authType();
+    if (t === 'BEARER') return { type: 'BEARER', token: this.authToken() };
+    if (t === 'BASIC') return { type: 'BASIC', username: this.authUsername(), password: this.authPassword() };
+    if (t === 'API_KEY') {
+      return {
+        type: 'API_KEY',
+        key: this.authApiKeyName(),
+        value: this.authApiKeyValue(),
+        addTo: this.authApiKeyIn(),
+      };
+    }
+    return { type: 'NONE' };
   }
 
   sendRequest(): void {
@@ -297,6 +615,18 @@ export class WorkspaceComponent implements OnInit {
     const queryParams = this.rowsToMap(this.paramRows());
     const envId = this.selectedEnvironmentId();
     const saved = this.selectedApi();
+    const authCfg = this.buildAuthConfig();
+
+    const adHocPayload = {
+      method: this.method(),
+      url: currentUrl,
+      headers,
+      queryParams,
+      body: this.bodyText() || undefined,
+      authConfig: authCfg,
+      environmentId: envId,
+      projectId: this.selectedProjectId(),
+    };
 
     const obs = saved
       ? this.workspaceService.executeSavedApi(saved.id, {
@@ -305,19 +635,14 @@ export class WorkspaceComponent implements OnInit {
           queryParamOverrides: queryParams,
           bodyOverride: this.bodyText() || undefined,
         })
-      : this.workspaceService.sendAdHocRequest({
-          method: this.method(),
-          url: currentUrl,
-          headers,
-          queryParams,
-          body: this.bodyText() || undefined,
-          environmentId: envId,
-        });
+      : this.workspaceService.sendAdHocRequest(adHocPayload);
 
     obs.subscribe({
       next: (res) => {
         this.executionResponse.set(res);
+        this.persistCurrentTabState();
         this.isSending.set(false);
+        this.loadHistory(this.selectedProjectId());
       },
       error: (err) => {
         this.isSending.set(false);
@@ -347,10 +672,14 @@ export class WorkspaceComponent implements OnInit {
         headers: this.rowsToMap(this.headerRows()),
         queryParams: this.rowsToMap(this.paramRows()),
         body: this.bodyText(),
+        authConfig: this.buildAuthConfig(),
       })
       .subscribe({
         next: (updated) => {
           this.selectedApi.set(updated);
+          this.openTabs.update((tabs) =>
+            tabs.map((t) => (t.tabId === this.activeTabId() ? { ...t, dirty: false, name: updated.name } : t)),
+          );
           this.loadApisForFolder(updated.folderId);
           this.showStatus('API saved');
         },
@@ -428,10 +757,7 @@ export class WorkspaceComponent implements OnInit {
         this.currentProjectRole.set(null);
         this.folders.set([]);
         this.environments.set([]);
-        this.newAdHocRequest();
-        if (remaining.length > 0) {
-          this.selectProject(remaining[0].id);
-        }
+        if (remaining.length > 0) this.selectProject(remaining[0].id);
         this.showStatus('Project deleted');
       },
       error: (err) => this.showError(err?.error?.message || 'Failed to delete project'),
@@ -483,9 +809,6 @@ export class WorkspaceComponent implements OnInit {
     if (!this.canEditProject()) return;
     this.workspaceService.deleteFolder(folderId).subscribe({
       next: () => {
-        if (this.selectedApi()?.folderId === folderId) {
-          this.newAdHocRequest();
-        }
         this.folders.update((prev) => prev.filter((f) => f.id !== folderId));
         this.showStatus('Folder deleted');
       },
@@ -516,14 +839,24 @@ export class WorkspaceComponent implements OnInit {
         headers: this.rowsToMap(this.headerRows()),
         queryParams: this.rowsToMap(this.paramRows()),
         body: this.bodyText() || undefined,
+        authConfig: this.buildAuthConfig(),
       })
       .subscribe({
         next: (created) => {
           this.showNewApiModal.set(false);
           this.newApiName.set('');
           this.loadApisForFolder(folderId);
-          this.selectApi(created);
-          this.showStatus('API created');
+          this.selectedApi.set(created);
+          this.openTabs.update((tabs) =>
+            tabs.map((t) =>
+              t.tabId === this.activeTabId()
+                ? { ...t, apiId: created.id, folderId: created.folderId, name: created.name, dirty: false }
+                : t,
+            ),
+          );
+          this.requestName.set(created.name);
+          this.loadApiExtras(created.id);
+          this.showStatus('API saved');
         },
         error: (err) => this.showError(err?.error?.message || 'Failed to create API'),
       });
@@ -534,9 +867,6 @@ export class WorkspaceComponent implements OnInit {
     if (!this.canEditProject()) return;
     this.workspaceService.deleteApi(api.id).subscribe({
       next: () => {
-        if (this.selectedApi()?.id === api.id) {
-          this.newAdHocRequest();
-        }
         this.loadApisForFolder(api.folderId);
         this.showStatus('API deleted');
       },
@@ -626,29 +956,20 @@ export class WorkspaceComponent implements OnInit {
     const content = this.newScriptContent().trim();
     if (!api || !content) return;
 
-    this.workspaceService
-      .createScript({
-        apiId: api.id,
-        type: this.newScriptType(),
-        content,
-      })
-      .subscribe({
-        next: (script) => {
-          this.newScriptContent.set('');
-          this.scripts.update((prev) => [...prev, script]);
-          this.showStatus('Script added');
-        },
-        error: (err) => this.showError(err?.error?.message || 'Failed to add script'),
-      });
+    this.workspaceService.createScript({ apiId: api.id, type: this.newScriptType(), content }).subscribe({
+      next: (script) => {
+        this.newScriptContent.set('');
+        this.scripts.update((prev) => [...prev, script]);
+        this.showStatus('Script added');
+      },
+      error: (err) => this.showError(err?.error?.message || 'Failed to add script'),
+    });
   }
 
   toggleScriptEnabled(script: ScriptDto): void {
     if (!this.canEditProject()) return;
     this.workspaceService.updateScript(script.id, { enabled: !script.enabled }).subscribe({
-      next: (updated) => {
-        this.scripts.update((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      },
-      error: (err) => this.showError(err?.error?.message || 'Failed to update script'),
+      next: (updated) => this.scripts.update((prev) => prev.map((s) => (s.id === updated.id ? updated : s))),
     });
   }
 
@@ -656,7 +977,6 @@ export class WorkspaceComponent implements OnInit {
     if (!this.canEditProject()) return;
     this.workspaceService.deleteScript(scriptId).subscribe({
       next: () => this.scripts.update((prev) => prev.filter((s) => s.id !== scriptId)),
-      error: (err) => this.showError(err?.error?.message || 'Failed to delete script'),
     });
   }
 
@@ -668,11 +988,7 @@ export class WorkspaceComponent implements OnInit {
     if (!api || !name) return;
 
     this.workspaceService
-      .createTestCase({
-        apiId: api.id,
-        name,
-        expectedStatus: this.newTestCaseStatus(),
-      })
+      .createTestCase({ apiId: api.id, name, expectedStatus: this.newTestCaseStatus() })
       .subscribe({
         next: (tc) => {
           this.newTestCaseName.set('');
@@ -686,10 +1002,7 @@ export class WorkspaceComponent implements OnInit {
   toggleTestCaseEnabled(tc: TestCaseDto): void {
     if (!this.canEditProject()) return;
     this.workspaceService.updateTestCase(tc.id, { enabled: !tc.enabled }).subscribe({
-      next: (updated) => {
-        this.testCases.update((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      },
-      error: (err) => this.showError(err?.error?.message || 'Failed to update test case'),
+      next: (updated) => this.testCases.update((prev) => prev.map((t) => (t.id === updated.id ? updated : t))),
     });
   }
 
@@ -697,7 +1010,6 @@ export class WorkspaceComponent implements OnInit {
     if (!this.canEditProject()) return;
     this.workspaceService.deleteTestCase(testCaseId).subscribe({
       next: () => this.testCases.update((prev) => prev.filter((t) => t.id !== testCaseId)),
-      error: (err) => this.showError(err?.error?.message || 'Failed to delete test case'),
     });
   }
 
@@ -706,12 +1018,14 @@ export class WorkspaceComponent implements OnInit {
     if (target === 'params') this.paramRows.update((r) => [...r, row]);
     else if (target === 'headers') this.headerRows.update((r) => [...r, row]);
     else this.envFormVars.update((r) => [...r, row]);
+    this.markDirty();
   }
 
   removeRow(target: 'params' | 'headers' | 'env', index: number): void {
     if (target === 'params') this.paramRows.update((r) => r.filter((_, i) => i !== index));
     else if (target === 'headers') this.headerRows.update((r) => r.filter((_, i) => i !== index));
     else this.envFormVars.update((r) => r.filter((_, i) => i !== index));
+    this.markDirty();
   }
 
   formatBodyJson(): void {
@@ -721,6 +1035,25 @@ export class WorkspaceComponent implements OnInit {
     } catch {
       this.showError('Body is not valid JSON');
     }
+  }
+
+  copyText(text: string, label: string): void {
+    if (navigator?.clipboard) {
+      navigator.clipboard.writeText(text);
+      this.showStatus(`${label} copied`);
+    }
+  }
+
+  downloadResponse(): void {
+    const body = this.formattedResponseBody();
+    if (!body) return;
+    const blob = new Blob([body], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'response.json';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   methodBadgeClass(m: HttpMethod): string {

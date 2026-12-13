@@ -1,27 +1,62 @@
-import { Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
 import { ThemeService } from '../../core/services/theme.service';
 import { AuthModalService } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
+import { WorkspaceService } from '../../core/services/workspace.service';
 import { UserOrganizationInfo } from '../../core/models/auth.models';
 import { LogoComponent } from '../logo/logo';
 
 @Component({
   selector: 'app-topbar',
-  imports: [CommonModule, RouterLink, LogoComponent],
+  imports: [CommonModule, FormsModule, RouterLink, LogoComponent],
   templateUrl: './topbar.html',
   styleUrl: './topbar.css',
 })
 export class TopbarComponent {
   private readonly elementRef = inject(ElementRef);
+  private readonly router = inject(Router);
   private readonly themeService = inject(ThemeService);
   private readonly authModalService = inject(AuthModalService);
   readonly authService = inject(AuthService);
+  readonly workspaceService = inject(WorkspaceService);
 
   readonly isDark = this.themeService.isDark;
   readonly currentUser = this.authService.currentUser;
   readonly firstName = this.authService.firstName;
+  readonly projects = this.workspaceService.projects;
+  readonly activeProjectId = this.workspaceService.activeProjectId;
+  readonly activeProjectName = computed(() => {
+    const id = this.activeProjectId();
+    return this.projects().find((p) => p.id === id)?.name || null;
+  });
+  readonly projectMenuOpen = signal(false);
+
+  constructor() {
+    effect(() => {
+      if (this.authService.isAuthenticated()) {
+        this.workspaceService.getMyProjects().subscribe({ error: () => {} });
+      } else {
+        this.workspaceService.projects.set([]);
+        this.workspaceService.activeProjectId.set(null);
+      }
+    });
+  }
+
+  toggleProjectMenu(): void {
+    this.projectMenuOpen.update((v) => !v);
+    if (this.projectMenuOpen()) {
+      this.orgMenuOpen.set(false);
+      this.userMenuOpen.set(false);
+    }
+  }
+
+  selectProject(projectId: string): void {
+    this.workspaceService.activeProjectId.set(projectId);
+    this.projectMenuOpen.set(false);
+  }
 
   readonly currentOrgName = computed(() => {
     const user = this.currentUser();
@@ -54,12 +89,51 @@ export class TopbarComponent {
 
   readonly userMenuOpen = signal(false);
   readonly orgMenuOpen = signal(false);
+  readonly commandPaletteOpen = signal(false);
+  readonly commandQuery = signal('');
+
+  readonly quickCommands = computed(() => {
+    const q = this.commandQuery().trim().toLowerCase();
+    const items = [
+      { label: 'API Workbench', desc: 'Send HTTP requests & test endpoints', route: '/' },
+      { label: 'Workflows', desc: 'Custom API execution pipelines', route: '/workflows' },
+      { label: 'Projects', desc: 'Manage projects, members & imports', route: '/projects' },
+      { label: 'Environments', desc: 'Manage environment variables', route: '/environments' },
+      { label: 'Folders & APIs', desc: 'Organize API collections', route: '/collections' },
+      { label: 'Test Cases', desc: 'Automated test assertions & runner', route: '/test-cases' },
+      { label: 'Profile', desc: 'Account settings & security', route: '/profile' },
+    ];
+    if (this.authService.isAdmin()) {
+      items.push({ label: 'Admin Dashboard', desc: 'Users, roles & RBAC governance', route: '/admin' });
+      items.push({ label: 'Change Logs', desc: 'Track changes across components (Admin)', route: '/activity-logs' });
+    }
+    return q ? items.filter((i) => i.label.toLowerCase().includes(q) || i.desc.toLowerCase().includes(q)) : items;
+  });
+
+  @HostListener('window:keydown', ['$event'])
+  onGlobalKeyDown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (this.authService.isAuthenticated()) {
+        this.commandQuery.set('');
+        this.commandPaletteOpen.update((v) => !v);
+      }
+    } else if (event.key === 'Escape' && this.commandPaletteOpen()) {
+      this.commandPaletteOpen.set(false);
+    }
+  }
+
+  navigateCommand(route: string): void {
+    this.commandPaletteOpen.set(false);
+    this.router.navigateByUrl(route);
+  }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     if (!this.elementRef.nativeElement.contains(event.target)) {
       this.userMenuOpen.set(false);
       this.orgMenuOpen.set(false);
+      this.projectMenuOpen.set(false);
     }
   }
 

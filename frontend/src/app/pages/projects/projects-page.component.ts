@@ -1,7 +1,11 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ProjectDto, ProjectMemberRole } from '../../core/models/workspace.models';
+import {
+  ProjectDto,
+  ProjectMemberDto,
+  ProjectMemberRole,
+} from '../../core/models/workspace.models';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 
@@ -15,7 +19,7 @@ import { WorkspaceService } from '../../core/services/workspace.service';
         <div>
           <h1 class="text-xl font-bold text-main">Projects</h1>
           <p class="text-xs text-secondary mt-0.5">
-            Manage API workspace projects. Role-based permissions control edit and delete actions.
+            Manage API workspace projects, team members, and Postman / OpenAPI imports.
           </p>
         </div>
         <button
@@ -77,84 +81,162 @@ import { WorkspaceService } from '../../core/services/workspace.service';
                 }
               </div>
 
-              <div class="flex items-center justify-between pt-2 border-t border-subtle">
-                <button
-                  type="button"
-                  (click)="workspaceService.activeProjectId.set(proj.id)"
-                  class="text-xs font-semibold cursor-pointer"
-                  [ngClass]="workspaceService.activeProjectId() === proj.id ? 'text-bhagwa' : 'text-secondary hover:text-main'"
-                >
-                  {{ workspaceService.activeProjectId() === proj.id ? '✓ Active' : 'Set Active' }}
-                </button>
-                <div class="flex items-center gap-2">
-                  @if (canEdit(proj.id)) {
+              <div class="space-y-2 pt-2 border-t border-subtle">
+                <div class="flex items-center justify-between">
+                  <button
+                    type="button"
+                    (click)="workspaceService.activeProjectId.set(proj.id)"
+                    class="text-xs font-semibold cursor-pointer"
+                    [ngClass]="workspaceService.activeProjectId() === proj.id ? 'text-bhagwa' : 'text-secondary hover:text-main'"
+                  >
+                    {{ workspaceService.activeProjectId() === proj.id ? '✓ Active' : 'Set Active' }}
+                  </button>
+                  <div class="flex items-center gap-1.5">
                     <button
                       type="button"
-                      (click)="openEdit(proj)"
-                      class="px-2.5 py-1 text-xs font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
+                      (click)="openMembers(proj)"
+                      class="px-2 py-1 text-[11px] font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
                     >
-                      Edit
+                      Members
                     </button>
-                  }
-                  @if (isOwner(proj.id)) {
                     <button
                       type="button"
-                      (click)="deleteProject(proj.id)"
-                      class="px-2.5 py-1 text-xs font-semibold bg-rose-500/10 border border-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer"
+                      (click)="openImportExport(proj)"
+                      class="px-2 py-1 text-[11px] font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
                     >
-                      Delete
+                      Import/Export
                     </button>
-                  }
+                  </div>
                 </div>
+
+                @if (canEdit(proj.id) || isOwner(proj.id)) {
+                  <div class="flex items-center justify-end gap-2">
+                    @if (canEdit(proj.id)) {
+                      <button
+                        type="button"
+                        (click)="openEdit(proj)"
+                        class="px-2.5 py-1 text-xs font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    }
+                    @if (isOwner(proj.id)) {
+                      <button
+                        type="button"
+                        (click)="deleteProject(proj.id)"
+                        class="px-2.5 py-1 text-xs font-semibold bg-rose-500/10 border border-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </div>
+                }
               </div>
             </div>
           }
         </div>
       }
 
+      <!-- Create / Edit Project Modal -->
       @if (showModal()) {
         <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div class="w-full max-w-md bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl">
             <h2 class="text-base font-bold text-main">{{ editingId() ? 'Edit Project' : 'Create Project' }}</h2>
             <div class="space-y-3">
-              <input
-                type="text"
-                [ngModel]="formName()"
-                (ngModelChange)="formName.set($event)"
-                placeholder="Project Name"
-                class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
-              />
-              <input
-                type="text"
-                [ngModel]="formBaseUrl()"
-                (ngModelChange)="formBaseUrl.set($event)"
-                placeholder="Base URL (e.g. http://localhost:8080)"
-                class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
-              />
-              <textarea
-                [ngModel]="formDesc()"
-                (ngModelChange)="formDesc.set($event)"
-                placeholder="Description"
-                rows="3"
-                class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
-              ></textarea>
+              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="Project Name" class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main" />
+              <input type="text" [ngModel]="formBaseUrl()" (ngModelChange)="formBaseUrl.set($event)" placeholder="Base URL (e.g. http://localhost:8080)" class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main" />
+              <textarea [ngModel]="formDesc()" (ngModelChange)="formDesc.set($event)" placeholder="Description" rows="3" class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"></textarea>
             </div>
             <div class="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                (click)="showModal.set(false)"
-                class="px-4 py-2 text-xs font-medium bg-surface border border-app rounded-xl text-secondary cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                (click)="save()"
-                class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer"
-              >
+              <button type="button" (click)="showModal.set(false)" class="px-4 py-2 text-xs font-medium bg-surface border border-app rounded-xl text-secondary cursor-pointer">Cancel</button>
+              <button type="button" (click)="save()" class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">
                 {{ editingId() ? 'Save Changes' : 'Create' }}
               </button>
             </div>
+          </div>
+        </div>
+      }
+
+      <!-- Project Members Modal -->
+      @if (showMembersModal() && targetProject()) {
+        <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div class="w-full max-w-lg bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-main">Members — {{ targetProject()!.name }}</h2>
+              <button type="button" (click)="showMembersModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
+            </div>
+
+            @if (canEdit(targetProject()!.id)) {
+              <div class="flex items-center gap-2">
+                <input type="email" [ngModel]="inviteEmail()" (ngModelChange)="inviteEmail.set($event)" placeholder="User email to add..." class="flex-1 px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main" />
+                <select [ngModel]="inviteRole()" (ngModelChange)="inviteRole.set($event)" class="px-2.5 py-2 text-xs bg-subtle border border-app rounded-xl text-main">
+                  <option value="EDITOR">EDITOR</option>
+                  <option value="MEMBER">MEMBER</option>
+                  <option value="VIEWER">VIEWER</option>
+                </select>
+                <button type="button" (click)="addMember()" class="px-3.5 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">Add</button>
+              </div>
+            }
+
+            <div class="space-y-2">
+              @for (m of members(); track m.id) {
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-subtle border border-app text-xs">
+                  <div>
+                    <p class="font-bold text-main">{{ m.userName }}</p>
+                    <p class="text-[11px] text-muted">{{ m.userEmail }}</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">{{ m.role }}</span>
+                    @if (isOwner(targetProject()!.id) && m.role !== 'OWNER') {
+                      <button type="button" (click)="removeMember(m.userId)" class="text-rose-600 dark:text-rose-400 cursor-pointer">Remove</button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Import / Export Modal -->
+      @if (showImportExportModal() && targetProject()) {
+        <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div class="w-full max-w-lg bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-main">Import / Export — {{ targetProject()!.name }}</h2>
+              <button type="button" (click)="showImportExportModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
+            </div>
+
+            <div class="flex items-center justify-between p-3 rounded-xl bg-subtle border border-app">
+              <span class="text-xs font-semibold text-main">Export as Postman Collection v2.1</span>
+              <button type="button" (click)="exportCollection()" class="px-3 py-1.5 text-xs font-semibold bg-surface border border-app rounded-lg text-bhagwa hover:bg-surface-hover cursor-pointer">
+                Download JSON
+              </button>
+            </div>
+
+            @if (canEdit(targetProject()!.id)) {
+              <div class="border-t border-app pt-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-main">Import Collection</span>
+                  <select [ngModel]="importFormat()" (ngModelChange)="importFormat.set($event)" class="px-2.5 py-1 text-xs bg-subtle border border-app rounded-lg text-main">
+                    <option value="POSTMAN">Postman v2.1 JSON</option>
+                    <option value="OPENAPI">OpenAPI 3.0 JSON</option>
+                  </select>
+                </div>
+                <textarea
+                  [ngModel]="importContent()"
+                  (ngModelChange)="importContent.set($event)"
+                  rows="6"
+                  placeholder="Paste Postman Collection or OpenAPI JSON here..."
+                  class="w-full p-3 text-xs font-mono bg-subtle border border-app rounded-xl text-main"
+                ></textarea>
+                <div class="flex justify-end">
+                  <button type="button" (click)="runImport()" class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">
+                    Import into Project
+                  </button>
+                </div>
+              </div>
+            }
           </div>
         </div>
       }
@@ -175,6 +257,16 @@ export class ProjectsPageComponent implements OnInit {
   readonly formName = signal<string>('');
   readonly formBaseUrl = signal<string>('');
   readonly formDesc = signal<string>('');
+
+  readonly targetProject = signal<ProjectDto | null>(null);
+  readonly showMembersModal = signal<boolean>(false);
+  readonly members = signal<ProjectMemberDto[]>([]);
+  readonly inviteEmail = signal<string>('');
+  readonly inviteRole = signal<ProjectMemberRole>('EDITOR');
+
+  readonly showImportExportModal = signal<boolean>(false);
+  readonly importFormat = signal<'POSTMAN' | 'OPENAPI'>('POSTMAN');
+  readonly importContent = signal<string>('');
 
   ngOnInit(): void {
     this.loadProjects();
@@ -279,6 +371,81 @@ export class ProjectsPageComponent implements OnInit {
         this.statusMessage.set('Project deleted');
       },
       error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to delete project'),
+    });
+  }
+
+  openMembers(proj: ProjectDto): void {
+    this.targetProject.set(proj);
+    this.inviteEmail.set('');
+    this.showMembersModal.set(true);
+    this.workspaceService.getProjectMembers(proj.id).subscribe({
+      next: (list) => this.members.set(list),
+    });
+  }
+
+  addMember(): void {
+    const proj = this.targetProject();
+    const email = this.inviteEmail().trim();
+    if (!proj || !email) return;
+
+    this.workspaceService
+      .addProjectMember(proj.id, { email, role: this.inviteRole() })
+      .subscribe({
+        next: (added) => {
+          this.inviteEmail.set('');
+          this.members.update((prev) => [...prev, added]);
+          this.statusMessage.set('Member added');
+        },
+        error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to add member'),
+      });
+  }
+
+  removeMember(userId: string): void {
+    const proj = this.targetProject();
+    if (!proj) return;
+    this.workspaceService.removeProjectMember(proj.id, userId).subscribe({
+      next: () => {
+        this.members.update((prev) => prev.filter((m) => m.userId !== userId));
+        this.statusMessage.set('Member removed');
+      },
+      error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to remove member'),
+    });
+  }
+
+  openImportExport(proj: ProjectDto): void {
+    this.targetProject.set(proj);
+    this.importContent.set('');
+    this.showImportExportModal.set(true);
+  }
+
+  exportCollection(): void {
+    const proj = this.targetProject();
+    if (!proj) return;
+    this.workspaceService.exportCollection(proj.id).subscribe({
+      next: (data) => {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${proj.name.toLowerCase().replace(/\s+/g, '-')}-postman.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to export collection'),
+    });
+  }
+
+  runImport(): void {
+    const proj = this.targetProject();
+    const content = this.importContent().trim();
+    if (!proj || !content) return;
+
+    this.workspaceService.importCollection(proj.id, this.importFormat(), content).subscribe({
+      next: (res) => {
+        this.showImportExportModal.set(false);
+        this.statusMessage.set(`Imported ${res.foldersCreated} folder(s) and ${res.apisCreated} API(s)`);
+      },
+      error: (err) => this.errorMessage.set(err?.error?.message || 'Import failed'),
     });
   }
 }

@@ -1,0 +1,217 @@
+<div class="p-6 max-w-6xl mx-auto space-y-6">
+  <!-- Header -->
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-bold text-main">Activity &amp; Change Logs</h1>
+      <p class="text-xs text-secondary mt-0.5">
+        Complete immutable audit trail of changes across Projects, Folders, APIs, Test Cases, Workbench, and Workflows by member &amp; role.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <select
+        [ngModel]="selectedProjectId()"
+        (ngModelChange)="selectProject($event)"
+        class="px-3 py-2 text-xs font-semibold bg-surface border border-app rounded-xl text-main"
+      >
+        @for (proj of projects(); track proj.id) {
+          <option [value]="proj.id">{{ proj.name }}</option>
+        }
+      </select>
+
+      @if (currentRole()) {
+        <span class="text-[10px] font-bold uppercase px-2 py-1 rounded-lg bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
+          {{ currentRole() }}
+        </span>
+      }
+
+      @if (isAdminOrSuperAdmin() && selectedProjectId()) {
+        <button
+          type="button"
+          (click)="exportCsv()"
+          class="px-3.5 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 text-white text-xs font-semibold rounded-xl shadow-sm cursor-pointer"
+        >
+          Export CSV
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="bg-surface border border-app rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+    <select
+      [ngModel]="filterEntityType()"
+      (ngModelChange)="filterEntityType.set($event); applyFilters()"
+      class="px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
+    >
+      <option value="">All Components</option>
+      @for (et of entityTypes; track et) {
+        <option [value]="et">{{ et }}</option>
+      }
+    </select>
+
+    <select
+      [ngModel]="filterAction()"
+      (ngModelChange)="filterAction.set($event); applyFilters()"
+      class="px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
+    >
+      <option value="">All Actions</option>
+      @for (act of actions; track act) {
+        <option [value]="act">{{ act }}</option>
+      }
+    </select>
+
+    <select
+      [ngModel]="filterRole()"
+      (ngModelChange)="filterRole.set($event); applyFilters()"
+      class="px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
+    >
+      <option value="">All Member Roles</option>
+      @for (r of roles; track r) {
+        <option [value]="r">{{ r }}</option>
+      }
+    </select>
+
+    <input
+      type="text"
+      [ngModel]="filterSearch()"
+      (ngModelChange)="filterSearch.set($event)"
+      (keyup.enter)="applyFilters()"
+      placeholder="Search component or member..."
+      class="px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
+    />
+
+    <button
+      type="button"
+      (click)="applyFilters()"
+      class="px-4 py-2 text-xs font-semibold bg-surface border border-app hover:bg-surface-hover rounded-xl text-main cursor-pointer"
+    >
+      Apply Filters
+    </button>
+  </div>
+
+  @if (errorMessage()) {
+    <div class="px-4 py-2.5 rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-semibold">
+      ✕ {{ errorMessage() }}
+    </div>
+  }
+
+  <!-- Timeline -->
+  @if (isLoading()) {
+    <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
+      Loading activity logs...
+    </div>
+  } @else if (!auditPage() || auditPage()!.content.length === 0) {
+    <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
+      No audit records match your filters yet.
+    </div>
+  } @else {
+    <div class="space-y-3">
+      @for (log of auditPage()!.content; track log.id) {
+        <div class="bg-surface border border-app rounded-2xl overflow-hidden transition-all">
+          <div
+            (click)="toggleExpand(log.id)"
+            class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-surface-hover"
+          >
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded border" [ngClass]="actionBadgeClass(log.action)">
+                {{ log.action }}
+              </span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-subtle border border-app text-secondary">
+                {{ log.entityType }}
+              </span>
+              <span class="text-xs font-bold text-main truncate">
+                {{ log.entityName || log.entityId || 'Workspace Item' }}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold text-main">{{ log.actorName || log.actorEmail || 'System' }}</span>
+                <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
+                  {{ log.actorRole }}
+                </span>
+              </div>
+              <span class="text-[11px] text-muted">{{ log.createdAt | date: 'medium' }}</span>
+              <span class="text-[11px] text-bhagwa font-semibold">
+                {{ expandedLogIds().has(log.id) ? 'Hide Diff' : 'Details' }}
+              </span>
+            </div>
+          </div>
+
+          @if (expandedLogIds().has(log.id)) {
+            <div class="px-5 py-4 border-t border-subtle bg-app space-y-3 text-xs">
+              <div class="flex flex-wrap items-center gap-4 text-[11px] text-muted">
+                @if (log.actorEmail) {
+                  <span>Email: <strong class="text-main">{{ log.actorEmail }}</strong></span>
+                }
+                @if (log.traceId) {
+                  <span>Trace ID: <code class="px-1.5 py-0.5 rounded bg-subtle text-main">{{ log.traceId }}</code></span>
+                }
+                @if (log.ipAddress) {
+                  <span>IP: <code class="px-1.5 py-0.5 rounded bg-subtle text-main">{{ log.ipAddress }}</code></span>
+                }
+              </div>
+
+              @if (log.diff && log.diff.length > 0) {
+                <div class="bg-surface border border-app rounded-xl overflow-hidden">
+                  <table class="w-full text-xs text-left">
+                    <thead class="bg-subtle text-muted uppercase text-[10px] font-bold border-b border-app">
+                      <tr>
+                        <th class="px-3 py-2">Field</th>
+                        <th class="px-3 py-2">Before</th>
+                        <th class="px-3 py-2">After</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (d of log.diff; track d.field) {
+                        <tr class="border-b border-subtle last:border-b-0">
+                          <td class="px-3 py-2 font-mono font-semibold text-main">{{ d.field }}</td>
+                          <td class="px-3 py-2 font-mono text-rose-600 dark:text-rose-400 break-all bg-rose-500/5">
+                            {{ formatVal(d.oldValue) }}
+                          </td>
+                          <td class="px-3 py-2 font-mono text-emerald-600 dark:text-emerald-400 break-all bg-emerald-500/5">
+                            {{ formatVal(d.newValue) }}
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else if (log.afterState) {
+                <pre class="p-3 rounded-xl bg-surface border border-app font-mono text-[11px] text-secondary overflow-x-auto">{{ log.afterState | json }}</pre>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Pagination -->
+    <div class="flex items-center justify-between pt-2 text-xs text-secondary">
+      <span>
+        Page <strong class="text-main">{{ auditPage()!.page + 1 }}</strong> of
+        <strong class="text-main">{{ auditPage()!.totalPages || 1 }}</strong>
+        ({{ auditPage()!.totalElements }} total records)
+      </span>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          [disabled]="auditPage()!.first"
+          (click)="prevPage()"
+          class="px-3 py-1.5 bg-surface border border-app rounded-xl disabled:opacity-50 cursor-pointer"
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          [disabled]="auditPage()!.last"
+          (click)="nextPage()"
+          class="px-3 py-1.5 bg-surface border border-app rounded-xl disabled:opacity-50 cursor-pointer"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  }
+</div>

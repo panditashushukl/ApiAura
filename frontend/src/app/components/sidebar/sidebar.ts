@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 
@@ -11,4 +11,9 @@ import { AuthService } from '../../core/services/auth.service';
 })
 export class SidebarComponent {
   protected readonly authService = inject(AuthService);
+  readonly collapsed = signal(false);
+
+  toggleCollapsed(): void {
+    this.collapsed.update((v) => !v);
+  }
 }

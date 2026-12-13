@@ -20,4 +20,6 @@ public class HttpExecutionResponse {
     private long durationMs;
     private long sizeBytes;
     private String error;
+    private List<String> scriptLogs;
+    private List<ScriptAssertionResult> scriptAssertions;
 }

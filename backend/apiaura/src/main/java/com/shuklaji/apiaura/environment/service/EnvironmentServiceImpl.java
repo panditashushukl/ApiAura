@@ -1,5 +1,9 @@
 package com.shuklaji.apiaura.environment.service;
 
+import com.shuklaji.apiaura.audit.service.AuditEventPublisher;
+import com.shuklaji.apiaura.audit.util.AuditSnapshotMapper;
+import com.shuklaji.apiaura.common.enums.AuditAction;
+import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
 import com.shuklaji.apiaura.environment.dto.request.CreateEnvironmentRequest;
@@ -23,6 +27,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
 
     private final EnvironmentRepository environmentRepository;
     private final ProjectAccessHelper projectAccessHelper;
+    private final AuditEventPublisher auditPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -64,7 +69,13 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         env.setVariables(request.getVariables() != null ? request.getVariables() : new HashMap<>());
         env.setDefault(makeDefault);
 
-        return toResponse(environmentRepository.save(env));
+        Environment saved = environmentRepository.save(env);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.ENVIRONMENT, saved.getId(), saved.getName(),
+                AuditAction.CREATED, userId, null, AuditSnapshotMapper.fromEnvironment(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -72,8 +83,10 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     public EnvironmentResponse update(UUID environmentId, UUID userId, UpdateEnvironmentRequest request) {
         Environment env = environmentRepository.findById(environmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Environment not found"));
-        UUID projectId = env.getProject().getId();
+        Project project = env.getProject();
+        UUID projectId = project.getId();
         projectAccessHelper.requireEditor(projectId, userId);
+        var before = AuditSnapshotMapper.fromEnvironment(env);
 
         if (request.getName() != null && !request.getName().isBlank()) {
             String newName = request.getName().trim();
@@ -95,7 +108,13 @@ public class EnvironmentServiceImpl implements EnvironmentService {
             env.setDefault(request.getIsDefault());
         }
 
-        return toResponse(environmentRepository.save(env));
+        Environment saved = environmentRepository.save(env);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                projectId, AuditEntityType.ENVIRONMENT, saved.getId(), saved.getName(),
+                AuditAction.UPDATED, userId, before, AuditSnapshotMapper.fromEnvironment(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -103,8 +122,18 @@ public class EnvironmentServiceImpl implements EnvironmentService {
     public void delete(UUID environmentId, UUID userId) {
         Environment env = environmentRepository.findById(environmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Environment not found"));
-        projectAccessHelper.requireEditor(env.getProject().getId(), userId);
+        Project project = env.getProject();
+        projectAccessHelper.requireEditor(project.getId(), userId);
+        var before = AuditSnapshotMapper.fromEnvironment(env);
+        String name = env.getName();
+
         environmentRepository.delete(env);
+
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.ENVIRONMENT, environmentId, name,
+                AuditAction.DELETED, userId, before, null
+        );
     }
 
     private void clearExistingDefault(UUID projectId) {

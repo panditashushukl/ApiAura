@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
+  ActivityAuditLogDto,
   ApiEndpointDto,
   EnvironmentDto,
   HttpMethod,
@@ -10,6 +11,7 @@ import {
   ProjectMemberRole,
   WorkflowDto,
   WorkflowExecutionResponse,
+  WorkflowMonitorDto,
   WorkflowStepPayload,
 } from '../../core/models/workspace.models';
 import { AuthService } from '../../core/services/auth.service';
@@ -37,7 +39,7 @@ interface EditableWorkflowStep {
 })
 export class WorkflowsPageComponent implements OnInit {
   private readonly workspaceService = inject(WorkspaceService);
-  private readonly authService = inject(AuthService);
+  readonly authService = inject(AuthService);
 
   readonly projects = signal<ProjectDto[]>([]);
   readonly selectedProjectId = signal<string | null>(null);
@@ -59,6 +61,17 @@ export class WorkflowsPageComponent implements OnInit {
   readonly isRunning = signal<boolean>(false);
   readonly executionResult = signal<WorkflowExecutionResponse | null>(null);
   readonly isFullScreen = signal<boolean>(false);
+
+  // Monitors State
+  readonly showMonitorsModal = signal<boolean>(false);
+  readonly monitors = signal<WorkflowMonitorDto[]>([]);
+  readonly monitorName = signal<string>('Health Check Monitor');
+  readonly monitorCron = signal<string>('0 */5 * * * *');
+  readonly monitorEmail = signal<string>('');
+
+  // Workflow Change History Drawer
+  readonly showWorkflowHistoryDrawer = signal<boolean>(false);
+  readonly workflowHistoryLogs = signal<ActivityAuditLogDto[]>([]);
 
   // Status Feedback
   readonly statusMessage = signal<string | null>(null);
@@ -144,6 +157,67 @@ export class WorkflowsPageComponent implements OnInit {
     });
 
     this.loadWorkflows(projectId);
+    this.loadMonitors(projectId);
+  }
+
+  loadMonitors(projectId: string): void {
+    this.workspaceService.getMonitorsByProject(projectId).subscribe({
+      next: (list) => this.monitors.set(list),
+      error: () => this.monitors.set([]),
+    });
+  }
+
+  createMonitor(): void {
+    if (!this.canEdit()) return;
+    const wfId = this.selectedWorkflowId();
+    const projectId = this.selectedProjectId();
+    const name = this.monitorName().trim();
+    const cron = this.monitorCron().trim();
+    if (!wfId || !projectId || !name || !cron) {
+      this.showError('Select a workflow and enter monitor name + cron expression');
+      return;
+    }
+
+    this.workspaceService
+      .createMonitor({
+        workflowId: wfId,
+        name,
+        cronExpression: cron,
+        alertEmail: this.monitorEmail().trim() || undefined,
+      })
+      .subscribe({
+        next: (created) => {
+          this.monitors.update((prev) => [created, ...prev]);
+          this.showStatus('Monitor scheduled');
+        },
+        error: (err) => this.showError(err?.error?.message || 'Failed to schedule monitor'),
+      });
+  }
+
+  toggleMonitor(m: WorkflowMonitorDto): void {
+    if (!this.canEdit()) return;
+    this.workspaceService.toggleMonitor(m.id, !m.enabled).subscribe({
+      next: (updated) => {
+        this.monitors.update((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      },
+    });
+  }
+
+  deleteMonitor(id: string): void {
+    if (!this.canEdit()) return;
+    this.workspaceService.deleteMonitor(id).subscribe({
+      next: () => this.monitors.update((prev) => prev.filter((x) => x.id !== id)),
+    });
+  }
+
+  openWorkflowHistory(): void {
+    const wfId = this.selectedWorkflowId();
+    if (!wfId) return;
+    this.showWorkflowHistoryDrawer.set(true);
+    this.workspaceService.getEntityAuditLogs('WORKFLOW', wfId, 0, 25).subscribe({
+      next: (page) => this.workflowHistoryLogs.set(page.content),
+      error: () => this.workflowHistoryLogs.set([]),
+    });
   }
 
   loadWorkflows(projectId: string): void {

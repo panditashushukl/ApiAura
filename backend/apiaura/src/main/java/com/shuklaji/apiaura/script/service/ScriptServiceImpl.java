@@ -2,6 +2,10 @@ package com.shuklaji.apiaura.script.service;
 
 import com.shuklaji.apiaura.api.entity.ApiEndpoint;
 import com.shuklaji.apiaura.api.repository.ApiEndpointRepository;
+import com.shuklaji.apiaura.audit.service.AuditEventPublisher;
+import com.shuklaji.apiaura.audit.util.AuditSnapshotMapper;
+import com.shuklaji.apiaura.common.enums.AuditAction;
+import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
 import com.shuklaji.apiaura.folder.entity.Folder;
@@ -28,6 +32,7 @@ public class ScriptServiceImpl implements ScriptService {
     private final FolderRepository folderRepository;
     private final ApiEndpointRepository apiEndpointRepository;
     private final ProjectAccessHelper projectAccessHelper;
+    private final AuditEventPublisher auditPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -93,7 +98,13 @@ public class ScriptServiceImpl implements ScriptService {
         script.setContent(request.getContent());
         script.setEnabled(request.getEnabled() == null || request.getEnabled());
 
-        return toResponse(scriptRepository.save(script));
+        Script saved = scriptRepository.save(script);
+        UUID projectId = resolveProjectId(saved);
+        auditPublisher.publishChange(
+                null, projectId, AuditEntityType.SCRIPT, saved.getId(), saved.getType().name() + " Script",
+                AuditAction.CREATED, userId, null, AuditSnapshotMapper.fromScript(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -101,7 +112,9 @@ public class ScriptServiceImpl implements ScriptService {
     public ScriptResponse update(UUID scriptId, UUID userId, UpdateScriptRequest request) {
         Script script = scriptRepository.findById(scriptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Script not found"));
-        projectAccessHelper.requireEditor(resolveProjectId(script), userId);
+        UUID projectId = resolveProjectId(script);
+        projectAccessHelper.requireEditor(projectId, userId);
+        var before = AuditSnapshotMapper.fromScript(script);
 
         if (request.getType() != null) {
             script.setType(request.getType());
@@ -116,7 +129,12 @@ public class ScriptServiceImpl implements ScriptService {
             script.setEnabled(request.getEnabled());
         }
 
-        return toResponse(scriptRepository.save(script));
+        Script saved = scriptRepository.save(script);
+        auditPublisher.publishChange(
+                null, projectId, AuditEntityType.SCRIPT, saved.getId(), saved.getType().name() + " Script",
+                AuditAction.UPDATED, userId, before, AuditSnapshotMapper.fromScript(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -124,8 +142,17 @@ public class ScriptServiceImpl implements ScriptService {
     public void delete(UUID scriptId, UUID userId) {
         Script script = scriptRepository.findById(scriptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Script not found"));
-        projectAccessHelper.requireEditor(resolveProjectId(script), userId);
+        UUID projectId = resolveProjectId(script);
+        projectAccessHelper.requireEditor(projectId, userId);
+        var before = AuditSnapshotMapper.fromScript(script);
+        String name = script.getType().name() + " Script";
+
         scriptRepository.delete(script);
+
+        auditPublisher.publishChange(
+                null, projectId, AuditEntityType.SCRIPT, scriptId, name,
+                AuditAction.DELETED, userId, before, null
+        );
     }
 
     private int countNonNull(UUID a, UUID b, UUID c) {

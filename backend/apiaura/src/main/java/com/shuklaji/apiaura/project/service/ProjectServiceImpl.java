@@ -1,5 +1,9 @@
 package com.shuklaji.apiaura.project.service;
 
+import com.shuklaji.apiaura.audit.service.AuditEventPublisher;
+import com.shuklaji.apiaura.audit.util.AuditSnapshotMapper;
+import com.shuklaji.apiaura.common.enums.AuditAction;
+import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.enums.ProjectMemberRole;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ForbiddenException;
@@ -32,6 +36,7 @@ public class ProjectServiceImpl implements ProjectService {
     private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
     private final OrganizationRepository organizationRepository;
+    private final AuditEventPublisher auditPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -76,6 +81,13 @@ public class ProjectServiceImpl implements ProjectService {
         ownerMember.setRole(ProjectMemberRole.OWNER);
         projectMemberRepository.save(ownerMember);
 
+        UUID orgId = organization != null ? organization.getId() : null;
+        auditPublisher.publishChange(
+                orgId, saved.getId(), AuditEntityType.PROJECT, saved.getId(), saved.getName(),
+                AuditAction.CREATED, userId, ProjectMemberRole.OWNER.name(),
+                null, AuditSnapshotMapper.fromProject(saved)
+        );
+
         return toResponse(saved);
     }
 
@@ -83,6 +95,7 @@ public class ProjectServiceImpl implements ProjectService {
     @Transactional
     public ProjectResponse update(UUID projectId, UUID userId, UpdateProjectRequest request) {
         Project project = getOwnedOrEditableProject(projectId, userId);
+        var before = AuditSnapshotMapper.fromProject(project);
 
         if (request.getName() != null && !request.getName().isBlank()) {
             project.setName(request.getName().trim());
@@ -94,7 +107,14 @@ public class ProjectServiceImpl implements ProjectService {
             project.setBaseUrl(request.getBaseUrl());
         }
 
-        return toResponse(projectRepository.save(project));
+        Project saved = projectRepository.save(project);
+        UUID orgId = saved.getOrganization() != null ? saved.getOrganization().getId() : null;
+        auditPublisher.publishChange(
+                orgId, saved.getId(), AuditEntityType.PROJECT, saved.getId(), saved.getName(),
+                AuditAction.UPDATED, userId, before, AuditSnapshotMapper.fromProject(saved)
+        );
+
+        return toResponse(saved);
     }
 
     @Override
@@ -106,7 +126,17 @@ public class ProjectServiceImpl implements ProjectService {
         if (member.getRole() != ProjectMemberRole.OWNER) {
             throw new ForbiddenException("Only project owners can delete this project");
         }
-        projectRepository.delete(member.getProject());
+        Project project = member.getProject();
+        UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
+        var before = AuditSnapshotMapper.fromProject(project);
+        String name = project.getName();
+
+        projectRepository.delete(project);
+
+        auditPublisher.publishChange(
+                orgId, projectId, AuditEntityType.PROJECT, projectId, name,
+                AuditAction.DELETED, userId, ProjectMemberRole.OWNER.name(), before, null
+        );
     }
 
     @Override
@@ -123,19 +153,34 @@ public class ProjectServiceImpl implements ProjectService {
     public ProjectMemberResponse addMember(UUID projectId, UUID currentUserId, AddProjectMemberRequest request) {
         Project project = getOwnedOrEditableProject(projectId, currentUserId);
 
-        if (projectMemberRepository.existsByProjectIdAndUserId(projectId, request.getUserId())) {
-            throw new BadRequestException("User is already a member of this project");
+        User targetUser;
+        if (request.getUserId() != null) {
+            targetUser = userRepository.findById(request.getUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        } else if (request.getEmail() != null && !request.getEmail().isBlank()) {
+            targetUser = userRepository.findByEmailIgnoreCase(request.getEmail().trim())
+                    .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + request.getEmail()));
+        } else {
+            throw new BadRequestException("Provide either userId or email");
         }
 
-        User targetUser = userRepository.findById(request.getUserId())
-                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        if (projectMemberRepository.existsByProjectIdAndUserId(projectId, targetUser.getId())) {
+            throw new BadRequestException("User is already a member of this project");
+        }
 
         ProjectMember member = new ProjectMember();
         member.setProject(project);
         member.setUser(targetUser);
         member.setRole(request.getRole() != null ? request.getRole() : ProjectMemberRole.MEMBER);
 
-        return toMemberResponse(projectMemberRepository.save(member));
+        ProjectMember savedMember = projectMemberRepository.save(member);
+        UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
+        auditPublisher.publishChange(
+                orgId, projectId, AuditEntityType.PROJECT_MEMBER, savedMember.getId(),
+                targetUser.getEmail(), AuditAction.MEMBER_ADDED, currentUserId,
+                null, AuditSnapshotMapper.fromProjectMember(savedMember)
+        );
+        return toMemberResponse(savedMember);
     }
 
     @Override
@@ -155,7 +200,18 @@ public class ProjectServiceImpl implements ProjectService {
             throw new BadRequestException("Owner cannot remove themselves from the project");
         }
 
+        var before = AuditSnapshotMapper.fromProjectMember(targetMember);
+        String email = targetMember.getUser().getEmail();
+        UUID memberId = targetMember.getId();
+        Project project = currentMember.getProject();
+        UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
+
         projectMemberRepository.delete(targetMember);
+
+        auditPublisher.publishChange(
+                orgId, projectId, AuditEntityType.PROJECT_MEMBER, memberId,
+                email, AuditAction.MEMBER_REMOVED, currentUserId, before, null
+        );
     }
 
     private void ensureMember(UUID projectId, UUID userId) {

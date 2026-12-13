@@ -5,11 +5,16 @@ import com.shuklaji.apiaura.api.dto.request.UpdateApiEndpointRequest;
 import com.shuklaji.apiaura.api.dto.response.ApiEndpointResponse;
 import com.shuklaji.apiaura.api.entity.ApiEndpoint;
 import com.shuklaji.apiaura.api.repository.ApiEndpointRepository;
+import com.shuklaji.apiaura.audit.service.AuditEventPublisher;
+import com.shuklaji.apiaura.audit.util.AuditSnapshotMapper;
+import com.shuklaji.apiaura.common.enums.AuditAction;
+import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.enums.HttpMethod;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
 import com.shuklaji.apiaura.folder.entity.Folder;
 import com.shuklaji.apiaura.folder.repository.FolderRepository;
+import com.shuklaji.apiaura.project.entity.Project;
 import com.shuklaji.apiaura.project.service.ProjectAccessHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,6 +30,7 @@ public class ApiEndpointServiceImpl implements ApiEndpointService {
     private final ApiEndpointRepository apiEndpointRepository;
     private final FolderRepository folderRepository;
     private final ProjectAccessHelper projectAccessHelper;
+    private final AuditEventPublisher auditPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -66,7 +72,14 @@ public class ApiEndpointServiceImpl implements ApiEndpointService {
         api.setAuthConfig(request.getAuthConfig());
         api.setSortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0);
 
-        return toResponse(apiEndpointRepository.save(api));
+        ApiEndpoint saved = apiEndpointRepository.save(api);
+        Project project = folder.getProject();
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.API, saved.getId(), saved.getName(),
+                AuditAction.CREATED, userId, null, AuditSnapshotMapper.fromApi(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -74,8 +87,10 @@ public class ApiEndpointServiceImpl implements ApiEndpointService {
     public ApiEndpointResponse update(UUID apiId, UUID userId, UpdateApiEndpointRequest request) {
         ApiEndpoint api = apiEndpointRepository.findById(apiId)
                 .orElseThrow(() -> new ResourceNotFoundException("API not found"));
-        UUID projectId = api.getFolder().getProject().getId();
+        Project project = api.getFolder().getProject();
+        UUID projectId = project.getId();
         projectAccessHelper.requireEditor(projectId, userId);
+        var before = AuditSnapshotMapper.fromApi(api);
 
         if (request.getFolderId() != null) {
             Folder targetFolder = folderRepository.findById(request.getFolderId())
@@ -113,7 +128,13 @@ public class ApiEndpointServiceImpl implements ApiEndpointService {
             api.setSortOrder(request.getSortOrder());
         }
 
-        return toResponse(apiEndpointRepository.save(api));
+        ApiEndpoint saved = apiEndpointRepository.save(api);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                projectId, AuditEntityType.API, saved.getId(), saved.getName(),
+                AuditAction.UPDATED, userId, before, AuditSnapshotMapper.fromApi(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -121,8 +142,18 @@ public class ApiEndpointServiceImpl implements ApiEndpointService {
     public void delete(UUID apiId, UUID userId) {
         ApiEndpoint api = apiEndpointRepository.findById(apiId)
                 .orElseThrow(() -> new ResourceNotFoundException("API not found"));
-        projectAccessHelper.requireEditor(api.getFolder().getProject().getId(), userId);
+        Project project = api.getFolder().getProject();
+        projectAccessHelper.requireEditor(project.getId(), userId);
+        var before = AuditSnapshotMapper.fromApi(api);
+        String name = api.getName();
+
         apiEndpointRepository.delete(api);
+
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.API, apiId, name,
+                AuditAction.DELETED, userId, before, null
+        );
     }
 
     private ApiEndpointResponse toResponse(ApiEndpoint api) {

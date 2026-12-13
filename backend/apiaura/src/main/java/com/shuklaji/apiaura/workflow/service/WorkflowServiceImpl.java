@@ -2,6 +2,10 @@ package com.shuklaji.apiaura.workflow.service;
 
 import com.shuklaji.apiaura.api.entity.ApiEndpoint;
 import com.shuklaji.apiaura.api.repository.ApiEndpointRepository;
+import com.shuklaji.apiaura.audit.service.AuditEventPublisher;
+import com.shuklaji.apiaura.audit.util.AuditSnapshotMapper;
+import com.shuklaji.apiaura.common.enums.AuditAction;
+import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
 import com.shuklaji.apiaura.environment.entity.Environment;
@@ -49,6 +53,7 @@ public class WorkflowServiceImpl implements WorkflowService {
     private final ProjectAccessHelper projectAccessHelper;
     private final HttpExecutionService httpExecutionService;
     private final ObjectMapper objectMapper;
+    private final AuditEventPublisher auditPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -87,7 +92,13 @@ public class WorkflowServiceImpl implements WorkflowService {
             applySteps(workflow, project.getId(), request.getSteps());
         }
 
-        return toResponse(workflowRepository.save(workflow));
+        Workflow saved = workflowRepository.save(workflow);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.WORKFLOW, saved.getId(), saved.getName(),
+                AuditAction.CREATED, userId, null, AuditSnapshotMapper.fromWorkflow(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -95,8 +106,10 @@ public class WorkflowServiceImpl implements WorkflowService {
     public WorkflowResponse update(UUID workflowId, UUID userId, UpdateWorkflowRequest request) {
         Workflow workflow = workflowRepository.findById(workflowId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workflow not found"));
-        UUID projectId = workflow.getProject().getId();
+        Project project = workflow.getProject();
+        UUID projectId = project.getId();
         projectAccessHelper.requireEditor(projectId, userId);
+        var before = AuditSnapshotMapper.fromWorkflow(workflow);
 
         if (request.getName() != null && !request.getName().isBlank()) {
             workflow.setName(request.getName().trim());
@@ -115,7 +128,13 @@ public class WorkflowServiceImpl implements WorkflowService {
             applySteps(workflow, projectId, request.getSteps());
         }
 
-        return toResponse(workflowRepository.save(workflow));
+        Workflow saved = workflowRepository.save(workflow);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                projectId, AuditEntityType.WORKFLOW, saved.getId(), saved.getName(),
+                AuditAction.UPDATED, userId, before, AuditSnapshotMapper.fromWorkflow(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -123,8 +142,18 @@ public class WorkflowServiceImpl implements WorkflowService {
     public void delete(UUID workflowId, UUID userId) {
         Workflow workflow = workflowRepository.findById(workflowId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workflow not found"));
-        projectAccessHelper.requireEditor(workflow.getProject().getId(), userId);
+        Project project = workflow.getProject();
+        projectAccessHelper.requireEditor(project.getId(), userId);
+        var before = AuditSnapshotMapper.fromWorkflow(workflow);
+        String name = workflow.getName();
+
         workflowRepository.delete(workflow);
+
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.WORKFLOW, workflowId, name,
+                AuditAction.DELETED, userId, before, null
+        );
     }
 
     @Override
@@ -215,6 +244,21 @@ public class WorkflowServiceImpl implements WorkflowService {
                 break;
             }
         }
+
+        Project project = workflow.getProject();
+        auditPublisher.publishExecution(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                projectId, AuditEntityType.WORKFLOW, workflow.getId(), workflow.getName(),
+                userId, null,
+                Map.of(
+                        "success", failedCount == 0,
+                        "totalSteps", enabledSteps.size(),
+                        "executedSteps", results.size(),
+                        "passedSteps", passedCount,
+                        "failedSteps", failedCount,
+                        "totalDurationMs", totalDurationMs
+                )
+        );
 
         return WorkflowExecutionResponse.builder()
                 .workflowId(workflow.getId())

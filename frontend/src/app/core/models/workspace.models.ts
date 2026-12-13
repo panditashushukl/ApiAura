@@ -103,6 +103,17 @@ export interface ApiEndpointDto {
   updatedAt: string;
 }
 
+export interface UpdateApiEndpointPayload {
+  name?: string;
+  description?: string;
+  method?: HttpMethod;
+  url?: string;
+  headers?: Record<string, unknown>;
+  queryParams?: Record<string, unknown>;
+  body?: string;
+  authConfig?: Record<string, unknown>;
+}
+
 export interface CreateApiEndpointPayload {
   folderId: string;
   name: string;
@@ -112,16 +123,7 @@ export interface CreateApiEndpointPayload {
   headers?: Record<string, unknown>;
   queryParams?: Record<string, unknown>;
   body?: string;
-}
-
-export interface UpdateApiEndpointPayload {
-  name?: string;
-  description?: string;
-  method?: HttpMethod;
-  url?: string;
-  headers?: Record<string, unknown>;
-  queryParams?: Record<string, unknown>;
-  body?: string;
+  authConfig?: Record<string, unknown>;
 }
 
 export interface TestCaseDto {
@@ -188,7 +190,9 @@ export interface ExecuteHttpPayload {
   headers?: Record<string, string>;
   queryParams?: Record<string, string>;
   body?: string;
+  authConfig?: Record<string, unknown>;
   environmentId?: string | null;
+  projectId?: string | null;
   timeoutMs?: number;
   followRedirects?: boolean;
 }
@@ -202,6 +206,12 @@ export interface ExecuteSavedApiPayload {
   followRedirects?: boolean;
 }
 
+export interface ScriptAssertionResult {
+  name: string;
+  passed: boolean;
+  error?: string | null;
+}
+
 export interface HttpExecutionResponse {
   success: boolean;
   method: HttpMethod;
@@ -213,6 +223,129 @@ export interface HttpExecutionResponse {
   durationMs: number;
   sizeBytes: number;
   error?: string | null;
+  scriptLogs?: string[];
+  scriptAssertions?: ScriptAssertionResult[];
+}
+
+export interface ExecutionLogDto {
+  id: string;
+  projectId?: string | null;
+  apiId?: string | null;
+  workflowId?: string | null;
+  method: HttpMethod;
+  resolvedUrl: string;
+  statusCode?: number | null;
+  success: boolean;
+  durationMs: number;
+  sizeBytes: number;
+  responseBody?: string | null;
+  error?: string | null;
+  createdAt: string;
+}
+
+export interface TestCaseRunResult {
+  testCaseId: string;
+  testCaseName: string;
+  passed: boolean;
+  expectedStatus?: number | null;
+  actualStatus?: number | null;
+  durationMs: number;
+  assertionErrors: string[];
+  responseBody?: string | null;
+}
+
+export interface TestSuiteRunResponse {
+  apiId: string;
+  apiName: string;
+  totalTests: number;
+  passedTests: number;
+  failedTests: number;
+  totalDurationMs: number;
+  results: TestCaseRunResult[];
+}
+
+export interface WorkflowMonitorDto {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  name: string;
+  cronExpression: string;
+  enabled: boolean;
+  alertEmail?: string | null;
+  lastRunAt?: string | null;
+  lastStatus?: string | null;
+  lastSummary?: string | null;
+  createdAt: string;
+}
+
+export interface CreateMonitorPayload {
+  workflowId: string;
+  name: string;
+  cronExpression: string;
+  enabled?: boolean;
+  alertEmail?: string;
+}
+
+export type AuditEntityType =
+  | 'PROJECT'
+  | 'PROJECT_MEMBER'
+  | 'ENVIRONMENT'
+  | 'FOLDER'
+  | 'API'
+  | 'TEST_CASE'
+  | 'SCRIPT'
+  | 'WORKBENCH'
+  | 'WORKFLOW'
+  | 'MONITOR';
+
+export type AuditAction =
+  | 'CREATED'
+  | 'UPDATED'
+  | 'DELETED'
+  | 'REORDERED'
+  | 'MEMBER_ADDED'
+  | 'MEMBER_REMOVED'
+  | 'ROLE_CHANGED'
+  | 'EXECUTED'
+  | 'IMPORTED'
+  | 'ENABLED'
+  | 'DISABLED';
+
+export interface AuditDiffEntry {
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+}
+
+export interface ActivityAuditLogDto {
+  id: string;
+  organizationId?: string | null;
+  projectId: string;
+  entityType: AuditEntityType;
+  entityId?: string | null;
+  entityName?: string | null;
+  action: AuditAction;
+  actorId?: string | null;
+  actorName?: string | null;
+  actorEmail?: string | null;
+  actorRole: string;
+  beforeState?: Record<string, unknown> | null;
+  afterState?: Record<string, unknown> | null;
+  diff?: AuditDiffEntry[] | null;
+  traceId?: string | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  createdAt: string;
+}
+
+export interface AuditPageResponse {
+  content: ActivityAuditLogDto[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  first: boolean;
+  last: boolean;
 }
 
 export interface KeyValuePair {

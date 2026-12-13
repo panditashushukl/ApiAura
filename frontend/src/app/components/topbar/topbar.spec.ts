@@ -147,7 +147,7 @@ describe('TopbarComponent', () => {
       expect(authService.currentUser()).toBeNull();
     });
 
-    it('should display current organisation name at left side after brand name', () => {
+    it('should NOT display static organisation badge when user has only a single organisation', () => {
       authService.currentUser.set({
         id: '123',
         name: 'Alex Johnson',
@@ -157,9 +157,8 @@ describe('TopbarComponent', () => {
       const fixture = TestBed.createComponent(TopbarComponent);
       fixture.detectChanges();
 
-      const orgBadge = fixture.nativeElement.querySelector('#topbar-current-org-name');
-      expect(orgBadge).toBeTruthy();
-      expect(orgBadge.textContent).toContain('ApiAura Labs');
+      const orgBadge = fixture.nativeElement.querySelector('#current-org-badge');
+      expect(orgBadge).toBeNull();
     });
 
     it('should NOT display organisation when organisation is null', () => {

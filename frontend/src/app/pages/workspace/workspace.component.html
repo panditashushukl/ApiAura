@@ -30,7 +30,6 @@
     </div>
   </div>
 } @else {
-  <!-- Authenticated Postman-like Workbench -->
   <div class="h-full flex flex-col bg-app overflow-hidden">
     <!-- Toast / Status Banner -->
     @if (statusMessage() || errorMessage()) {
@@ -42,248 +41,233 @@
     }
 
     <div class="flex-1 flex overflow-hidden">
-      <!-- Left Collections Panel -->
-      <section class="w-72 border-r border-app bg-surface flex flex-col shrink-0 overflow-hidden">
-        <!-- Project Selector Header -->
-        <div class="p-3 border-b border-app space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5">
-              <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Project</span>
-              @if (currentProjectRole()) {
-                <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
-                  {{ currentProjectRole() }}
-                </span>
-              }
+      <!-- Left Collections / History Panel -->
+      @if (!collectionsCollapsed()) {
+        <section class="w-72 border-r border-app bg-surface flex flex-col shrink-0 overflow-hidden">
+          <!-- Environment Header (Project switcher is in TopBar) -->
+          <div class="p-3 border-b border-app space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Environment</span>
+                @if (currentProjectRole()) {
+                  <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
+                    {{ currentProjectRole() }}
+                  </span>
+                }
+              </div>
+              <div class="flex items-center gap-2">
+                @if (selectedProjectId()) {
+                  <button type="button" (click)="openEnvModal()" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">
+                    {{ canEditProject() ? 'Manage' : 'View' }}
+                  </button>
+                }
+                <button type="button" (click)="collectionsCollapsed.set(true)" class="text-xs text-muted hover:text-main cursor-pointer" title="Collapse Collections">«</button>
+              </div>
             </div>
-            <button
-              type="button"
-              (click)="openCreateProjectModal()"
-              class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer"
-            >
-              + New
-            </button>
-          </div>
-          <div class="flex items-center gap-1.5">
             <select
-              [ngModel]="selectedProjectId()"
-              (ngModelChange)="selectProject($event)"
-              class="flex-1 min-w-0 px-3 py-2 text-xs font-semibold bg-subtle border border-app rounded-xl text-main focus:outline-none focus:border-bhagwa-600"
+              [ngModel]="selectedEnvironmentId()"
+              (ngModelChange)="selectedEnvironmentId.set($event)"
+              class="w-full px-3 py-1.5 text-xs bg-subtle border border-app rounded-xl text-secondary focus:outline-none focus:border-bhagwa-600"
             >
-              @if (projects().length === 0) {
-                <option [ngValue]="null">No projects yet</option>
-              }
-              @for (proj of projects(); track proj.id) {
-                <option [ngValue]="proj.id">{{ proj.name }}</option>
+              <option [ngValue]="null">No Environment</option>
+              @for (env of environments(); track env.id) {
+                <option [ngValue]="env.id">{{ env.name }}{{ env.isDefault ? ' (Default)' : '' }}</option>
               }
             </select>
-            @if (selectedProject() && canEditProject()) {
+          </div>
+
+          <!-- Collections | History Switcher -->
+          <div class="px-3 py-2 border-b border-subtle flex items-center justify-between">
+            <div class="flex items-center gap-1 bg-subtle p-0.5 rounded-lg">
               <button
                 type="button"
-                (click)="openEditProjectModal()"
-                class="px-2 py-2 text-xs bg-subtle border border-app rounded-xl text-secondary hover:text-main cursor-pointer"
-                title="Edit Project"
+                (click)="leftPanelMode.set('collections')"
+                class="px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors"
+                [ngClass]="leftPanelMode() === 'collections' ? 'bg-surface text-main shadow-2xs' : 'text-muted hover:text-main'"
               >
-                ✎
+                Collections
               </button>
-            }
-            @if (selectedProject() && isProjectOwner()) {
               <button
                 type="button"
-                (click)="deleteSelectedProject()"
-                class="px-2 py-2 text-xs bg-subtle border border-app rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                title="Delete Project"
+                (click)="leftPanelMode.set('history'); loadHistory(selectedProjectId())"
+                class="px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors"
+                [ngClass]="leftPanelMode() === 'history' ? 'bg-surface text-main shadow-2xs' : 'text-muted hover:text-main'"
               >
-                ✕
+                History
               </button>
+            </div>
+
+            @if (leftPanelMode() === 'collections' && selectedProjectId() && canEditProject()) {
+              <button type="button" (click)="showNewFolderInput.set(!showNewFolderInput())" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">+ Folder</button>
+            } @else if (leftPanelMode() === 'history' && canEditProject() && executionLogs().length > 0) {
+              <button type="button" (click)="clearHistory()" class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">Clear</button>
             }
           </div>
 
-          <!-- Environment Selector -->
-          <div class="flex items-center justify-between gap-2 pt-1">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Environment</span>
-            @if (selectedProjectId()) {
-              <button
-                type="button"
-                (click)="openEnvModal()"
-                class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer"
-              >
-                {{ canEditProject() ? 'Manage' : 'View' }}
-              </button>
+          @if (leftPanelMode() === 'collections') {
+            @if (showNewFolderInput() && canEditProject()) {
+              <div class="p-2.5 border-b border-subtle bg-subtle flex items-center gap-1.5">
+                <input type="text" [ngModel]="newFolderName()" (ngModelChange)="newFolderName.set($event)" placeholder="Folder name..." (keyup.enter)="createFolder()" class="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-surface border border-app rounded-lg text-main focus:outline-none" />
+                <button type="button" (click)="createFolder()" class="px-2.5 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">Add</button>
+              </div>
             }
-          </div>
-          <select
-            [ngModel]="selectedEnvironmentId()"
-            (ngModelChange)="selectedEnvironmentId.set($event)"
-            class="w-full px-3 py-1.5 text-xs bg-subtle border border-app rounded-xl text-secondary focus:outline-none focus:border-bhagwa-600"
-          >
-            <option [ngValue]="null">No Environment</option>
-            @for (env of environments(); track env.id) {
-              <option [ngValue]="env.id">{{ env.name }}{{ env.isDefault ? ' (Default)' : '' }}</option>
-            }
-          </select>
-        </div>
 
-        <!-- Folders & APIs Tree -->
-        <div class="p-3 border-b border-subtle flex items-center justify-between">
-          <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Collections</span>
-          <div class="flex items-center gap-2">
-            @if (selectedProjectId() && canEditProject()) {
-              <button
-                type="button"
-                (click)="showNewFolderInput.set(!showNewFolderInput())"
-                class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer"
-              >
-                + Folder
-              </button>
-            }
-            <button
-              type="button"
-              (click)="newAdHocRequest()"
-              class="text-xs font-semibold text-secondary hover:text-main cursor-pointer"
-              title="New Ad-Hoc Request"
-            >
-              + Request
-            </button>
-          </div>
-        </div>
-
-        @if (showNewFolderInput() && canEditProject()) {
-          <div class="p-2.5 border-b border-subtle bg-subtle flex items-center gap-1.5">
-            <input
-              type="text"
-              [ngModel]="newFolderName()"
-              (ngModelChange)="newFolderName.set($event)"
-              placeholder="Folder name..."
-              (keyup.enter)="createFolder()"
-              class="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-surface border border-app rounded-lg text-main focus:outline-none"
-            />
-            <button
-              type="button"
-              (click)="createFolder()"
-              class="px-2.5 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer"
-            >
-              Add
-            </button>
-          </div>
-        }
-
-        <div class="flex-1 overflow-y-auto p-2 space-y-1">
-          @if (folders().length === 0) {
-            <p class="text-xs text-muted p-3 text-center">
-              @if (canEditProject()) {
-                Create a folder to organize your APIs, or send an ad-hoc request on the right.
-              } @else {
-                No folders in this project yet.
-              }
-            </p>
-          }
-
-          @for (folder of folders(); track folder.id) {
-            <div class="rounded-xl overflow-hidden">
-              @if (editingFolderId() === folder.id && canEditProject()) {
-                <div class="flex items-center gap-1.5 px-2 py-1.5 bg-subtle rounded-xl">
-                  <input
-                    type="text"
-                    [ngModel]="editingFolderName()"
-                    (ngModelChange)="editingFolderName.set($event)"
-                    (keyup.enter)="saveFolderEdit(folder.id)"
-                    class="flex-1 min-w-0 px-2 py-1 text-xs bg-surface border border-app rounded-lg text-main"
-                  />
-                  <button type="button" (click)="saveFolderEdit(folder.id)" class="text-xs font-semibold text-bhagwa px-1.5 cursor-pointer">✓</button>
-                  <button type="button" (click)="editingFolderId.set(null)" class="text-xs text-muted px-1 cursor-pointer">✕</button>
+            <div class="flex-1 overflow-y-auto p-2 space-y-1">
+              @if (projects().length === 0) {
+                <div class="p-4 m-2 rounded-xl bg-subtle border border-app text-center space-y-2.5">
+                  <p class="text-xs font-semibold text-main">Start Your Workspace</p>
+                  <p class="text-[11px] text-muted">Create your first project to organize folders, APIs, and environments.</p>
+                  <button type="button" (click)="openCreateProjectModal()" class="w-full py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">+ Create Project</button>
                 </div>
-              } @else {
-                <div
-                  (click)="toggleFolder(folder.id)"
-                  class="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-surface-hover cursor-pointer text-xs font-semibold text-main group"
-                >
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="text-muted text-[10px]">{{ expandedFolderIds().has(folder.id) ? '▼' : '▶' }}</span>
-                    <span class="truncate">{{ folder.name }}</span>
-                  </div>
-                  @if (canEditProject()) {
-                    <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100">
-                      <button
-                        type="button"
-                        (click)="openNewApiModal(folder.id); $event.stopPropagation()"
-                        class="text-[11px] font-bold text-bhagwa px-1.5 py-0.5 rounded hover:bg-bhagwa-500/10 cursor-pointer"
-                        title="Add API to folder"
-                      >
-                        + API
-                      </button>
-                      <button
-                        type="button"
-                        (click)="startEditFolder(folder, $event)"
-                        class="text-[11px] text-secondary hover:text-main px-1 cursor-pointer"
-                        title="Rename folder"
-                      >
-                        ✎
-                      </button>
-                      <button
-                        type="button"
-                        (click)="deleteFolder(folder.id, $event)"
-                        class="text-[11px] text-rose-600 dark:text-rose-400 px-1 cursor-pointer"
-                        title="Delete folder"
-                      >
-                        ✕
-                      </button>
+              } @else if (folders().length === 0) {
+                <p class="text-xs text-muted p-3 text-center">No folders yet. Click <strong class="text-main">+ Folder</strong> above.</p>
+              }
+
+              @for (folder of folders(); track folder.id) {
+                <div class="rounded-xl overflow-hidden">
+                  @if (editingFolderId() === folder.id && canEditProject()) {
+                    <div class="flex items-center gap-1.5 px-2 py-1.5 bg-subtle rounded-xl">
+                      <input type="text" [ngModel]="editingFolderName()" (ngModelChange)="editingFolderName.set($event)" (keyup.enter)="saveFolderEdit(folder.id)" class="flex-1 min-w-0 px-2 py-1 text-xs bg-surface border border-app rounded-lg text-main" />
+                      <button type="button" (click)="saveFolderEdit(folder.id)" class="text-xs font-semibold text-bhagwa px-1.5 cursor-pointer">✓</button>
+                      <button type="button" (click)="editingFolderId.set(null)" class="text-xs text-muted px-1 cursor-pointer">✕</button>
                     </div>
-                  }
-                </div>
-              }
-
-              @if (expandedFolderIds().has(folder.id)) {
-                <div class="pl-4 pr-1 py-0.5 space-y-0.5">
-                  @for (api of (apisByFolder()[folder.id] || []); track api.id) {
-                    <div
-                      (click)="selectApi(api)"
-                      class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-xs transition-colors group"
-                      [ngClass]="selectedApi()?.id === api.id ? 'bg-bhagwa-500/15 text-main font-semibold border border-bhagwa-500/30' : 'text-secondary hover:bg-surface-hover hover:text-main border border-transparent'"
-                    >
+                  } @else {
+                    <div (click)="toggleFolder(folder.id)" class="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-surface-hover cursor-pointer text-xs font-semibold text-main group">
                       <div class="flex items-center gap-2 min-w-0">
-                        <span
-                          class="text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0"
-                          [ngClass]="methodBadgeClass(api.method)"
-                        >
-                          {{ api.method }}
-                        </span>
-                        <span class="truncate">{{ api.name }}</span>
+                        <span class="text-muted text-[10px]">{{ expandedFolderIds().has(folder.id) ? '▼' : '▶' }}</span>
+                        <span class="truncate">{{ folder.name }}</span>
                       </div>
                       @if (canEditProject()) {
-                        <button
-                          type="button"
-                          (click)="deleteApi(api, $event)"
-                          class="opacity-0 group-hover:opacity-100 text-rose-600 dark:text-rose-400 text-[11px] px-1 cursor-pointer"
-                          title="Delete API"
+                        <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100">
+                          <button type="button" (click)="openNewApiModal(folder.id); $event.stopPropagation()" class="text-[11px] font-bold text-bhagwa px-1.5 py-0.5 rounded hover:bg-bhagwa-500/10 cursor-pointer" title="Add API">+ API</button>
+                          <button type="button" (click)="startEditFolder(folder, $event)" class="text-[11px] text-secondary hover:text-main px-1 cursor-pointer" title="Rename">✎</button>
+                          <button type="button" (click)="deleteFolder(folder.id, $event)" class="text-[11px] text-rose-600 dark:text-rose-400 px-1 cursor-pointer" title="Delete">✕</button>
+                        </div>
+                      }
+                    </div>
+                  }
+
+                  @if (expandedFolderIds().has(folder.id)) {
+                    <div class="pl-4 pr-1 py-0.5 space-y-0.5">
+                      @for (api of (apisByFolder()[folder.id] || []); track api.id) {
+                        <div
+                          (click)="selectApi(api)"
+                          class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-xs transition-colors group"
+                          [ngClass]="selectedApi()?.id === api.id ? 'bg-bhagwa-500/15 text-main font-semibold border border-bhagwa-500/30' : 'text-secondary hover:bg-surface-hover hover:text-main border border-transparent'"
                         >
-                          ✕
-                        </button>
+                          <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0" [ngClass]="methodBadgeClass(api.method)">{{ api.method }}</span>
+                            <span class="truncate">{{ api.name }}</span>
+                          </div>
+                          @if (canEditProject()) {
+                            <button type="button" (click)="deleteApi(api, $event)" class="opacity-0 group-hover:opacity-100 text-rose-600 dark:text-rose-400 text-[11px] px-1 cursor-pointer" title="Delete API">✕</button>
+                          }
+                        </div>
                       }
                     </div>
                   }
                 </div>
               }
             </div>
+          } @else {
+            <!-- Execution History List -->
+            <div class="flex-1 overflow-y-auto p-2 space-y-1">
+              @for (log of executionLogs(); track log.id) {
+                <button
+                  type="button"
+                  (click)="openHistoryEntry(log)"
+                  class="w-full text-left p-2 rounded-xl hover:bg-surface-hover border border-transparent hover:border-app transition-colors cursor-pointer space-y-1"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border" [ngClass]="methodBadgeClass(log.method)">{{ log.method }}</span>
+                    <span class="text-[10px] font-bold" [ngClass]="log.success ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'">
+                      {{ log.statusCode ?? 'ERR' }} • {{ log.durationMs }}ms
+                    </span>
+                  </div>
+                  <p class="text-[11px] font-mono text-secondary truncate">{{ log.resolvedUrl }}</p>
+                </button>
+              } @empty {
+                <p class="text-xs text-muted p-4 text-center">No execution history yet. Send a request to record it.</p>
+              }
+            </div>
           }
-        </div>
-      </section>
+        </section>
+      }
 
       <!-- Main Request & Response Workbench -->
       <section
         [ngClass]="isFullScreen() ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-app' : 'flex-1 flex flex-col overflow-hidden bg-app'"
       >
+        <!-- Multi-Tab Request Bar -->
+        <div class="bg-subtle border-b border-app px-2 pt-1.5 flex items-center gap-1 overflow-x-auto shrink-0">
+          @if (collectionsCollapsed()) {
+            <button
+              type="button"
+              (click)="collectionsCollapsed.set(false)"
+              class="px-2 py-1.5 mb-1 text-xs font-semibold bg-surface border border-app rounded-lg text-secondary hover:text-main cursor-pointer shrink-0"
+              title="Expand Collections"
+            >
+              »
+            </button>
+          }
+
+          @for (tab of openTabs(); track tab.tabId) {
+            <div
+              (click)="switchTab(tab.tabId)"
+              class="flex items-center gap-2 px-3 py-1.5 rounded-t-xl border border-b-0 text-xs cursor-pointer max-w-[190px] shrink-0 transition-colors"
+              [ngClass]="activeTabId() === tab.tabId ? 'bg-surface border-app text-main font-semibold' : 'bg-transparent border-transparent text-muted hover:text-main hover:bg-surface/50'"
+            >
+              <span class="text-[9px] font-bold" [ngClass]="tab.method === 'GET' ? 'text-emerald-600 dark:text-emerald-400' : tab.method === 'DELETE' ? 'text-rose-600 dark:text-rose-400' : 'text-bhagwa'">
+                {{ tab.method }}
+              </span>
+              <span class="truncate">{{ tab.tabId === activeTabId() ? requestName() : tab.name }}</span>
+              @if (tab.dirty) {
+                <span class="w-1.5 h-1.5 rounded-full bg-bhagwa-500 shrink-0" title="Unsaved changes"></span>
+              }
+              <button type="button" (click)="closeTab(tab.tabId, $event)" class="text-[11px] text-muted hover:text-main ml-1 cursor-pointer">×</button>
+            </div>
+          }
+
+          <button
+            type="button"
+            (click)="addNewTab()"
+            class="px-2.5 py-1 mb-1 text-xs font-bold text-secondary hover:text-main hover:bg-surface rounded-lg cursor-pointer shrink-0"
+            title="New Request Tab"
+          >
+            +
+          </button>
+        </div>
+
         <!-- Request Header & URL Bar -->
-        <div class="p-4 bg-surface border-b border-app space-y-3">
+        <div class="p-4 bg-surface border-b border-app space-y-2.5 shrink-0">
           <div class="flex items-center justify-between gap-3">
             <input
               type="text"
               [ngModel]="requestName()"
-              (ngModelChange)="requestName.set($event)"
+              (ngModelChange)="requestName.set($event); markDirty()"
               [readonly]="selectedApi() && !canEditProject()"
               placeholder="Request Name"
               class="text-sm font-bold text-main bg-transparent border-b border-transparent focus:border-bhagwa-600 focus:outline-none px-1 py-0.5 w-72"
             />
             <div class="flex items-center gap-2">
+              @if (selectedApi() && authService.isAdmin()) {
+                <button
+                  type="button"
+                  (click)="openApiAuditHistory()"
+                  class="px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                  title="View API Change History"
+                >
+                  Change Log
+                </button>
+              }
+              <button
+                type="button"
+                (click)="showCodeModal.set(true)"
+                class="px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-mono font-semibold rounded-xl transition-all cursor-pointer"
+                title="Generate cURL / fetch / Java snippet"
+              >
+                &lt;/&gt; Code
+              </button>
               @if (canEditProject()) {
                 <button
                   type="button"
@@ -293,37 +277,23 @@
                   {{ selectedApi() ? 'Save' : 'Save As...' }}
                 </button>
               } @else if (currentProjectRole() === 'VIEWER') {
-                <span class="text-[11px] font-semibold text-muted px-2.5 py-1 rounded-lg bg-subtle border border-app">
-                  Read-Only (Viewer)
-                </span>
+                <span class="text-[11px] font-semibold text-muted px-2.5 py-1 rounded-lg bg-subtle border border-app">Read-Only (Viewer)</span>
               }
               <button
                 type="button"
                 (click)="toggleFullScreen()"
                 id="workbench-fullscreen-btn"
                 class="flex items-center gap-1.5 px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
-                [title]="isFullScreen() ? 'Exit Full Screen (Esc)' : 'Enter Full Screen'"
               >
-                @if (isFullScreen()) {
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
-                  </svg>
-                  <span>Exit Full Screen</span>
-                } @else {
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
-                  </svg>
-                  <span>Full Screen</span>
-                }
+                {{ isFullScreen() ? 'Exit Full Screen' : 'Full Screen' }}
               </button>
             </div>
           </div>
 
-          <!-- Method + URL + Send -->
           <div class="flex items-center gap-2">
             <select
               [ngModel]="method()"
-              (ngModelChange)="method.set($event)"
+              (ngModelChange)="method.set($event); markDirty()"
               class="px-3 py-2.5 text-xs font-bold bg-subtle border border-app rounded-xl text-main focus:outline-none focus:border-bhagwa-600"
             >
               @for (m of httpMethods; track m) {
@@ -334,7 +304,7 @@
             <input
               type="text"
               [ngModel]="url()"
-              (ngModelChange)="url.set($event)"
+              (ngModelChange)="url.set($event); markDirty()"
               (keyup.enter)="sendRequest()"
               placeholder="http://localhost:8080/api/v1/... or https://api.example.com/..."
               class="flex-1 px-3.5 py-2.5 text-xs font-mono bg-subtle border border-app rounded-xl text-main placeholder:text-muted focus:outline-none focus:border-bhagwa-600"
@@ -349,17 +319,33 @@
               {{ isSending() ? 'Sending...' : 'Send' }}
             </button>
           </div>
+
+          <!-- Detected {{variable}} Chips -->
+          @if (detectedUrlVariables().length > 0) {
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="text-muted">Variables:</span>
+              @for (v of detectedUrlVariables(); track v.name) {
+                <span
+                  class="px-2 py-0.5 rounded-md font-mono border"
+                  [ngClass]="v.resolved !== null ? 'bg-bhagwa-500/10 text-bhagwa border-bhagwa-500/25' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'"
+                  [title]="v.resolved !== null ? 'Resolved value: ' + v.resolved : 'Not defined in active environment'"
+                >
+                  {{ '{{' + v.name + '}}' }} = {{ v.resolved ?? 'unresolved' }}
+                </span>
+              }
+            </div>
+          }
         </div>
 
-        <!-- Split Pane: Request Config (Top) & Response Viewer (Bottom) -->
+        <!-- Split Pane: Request Config (Resizable) & Response Viewer -->
         <div class="flex-1 flex flex-col overflow-hidden">
           <!-- Request Tabs -->
-          <div class="bg-surface border-b border-app px-4 flex items-center gap-1">
-            @for (tab of ['params', 'headers', 'body', 'scripts', 'tests']; track tab) {
+          <div class="bg-surface border-b border-app px-4 flex items-center gap-1 shrink-0">
+            @for (tab of ['params', 'auth', 'headers', 'body', 'scripts', 'tests']; track tab) {
               <button
                 type="button"
                 (click)="activeRequestTab.set($any(tab))"
-                class="px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors capitalize cursor-pointer"
+                class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors capitalize cursor-pointer"
                 [ngClass]="activeRequestTab() === tab ? 'border-bhagwa-600 text-bhagwa' : 'border-transparent text-secondary hover:text-main'"
               >
                 {{ tab === 'tests' ? 'Test Cases' : tab }}
@@ -367,8 +353,8 @@
             }
           </div>
 
-          <!-- Request Tab Content -->
-          <div class="h-56 overflow-y-auto p-4 bg-surface border-b border-app">
+          <!-- Request Tab Content (Resizable Height) -->
+          <div [style.height.px]="requestPaneHeight()" class="overflow-y-auto p-4 bg-surface shrink-0">
             @if (activeRequestTab() === 'params') {
               <div class="space-y-2">
                 <div class="flex items-center justify-between">
@@ -377,10 +363,46 @@
                 </div>
                 @for (row of paramRows(); track $index) {
                   <div class="flex items-center gap-2">
-                    <input type="checkbox" [(ngModel)]="row.enabled" class="rounded" />
-                    <input type="text" [(ngModel)]="row.key" placeholder="Key" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <input type="text" [(ngModel)]="row.value" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <input type="checkbox" [(ngModel)]="row.enabled" (ngModelChange)="markDirty()" class="rounded" />
+                    <input type="text" [(ngModel)]="row.key" (ngModelChange)="markDirty()" placeholder="Key" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <input type="text" [(ngModel)]="row.value" (ngModelChange)="markDirty()" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
                     <button type="button" (click)="removeRow('params', $index)" class="text-xs text-rose-600 dark:text-rose-400 px-2 cursor-pointer">✕</button>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (activeRequestTab() === 'auth') {
+              <div class="space-y-3 max-w-xl">
+                <div class="flex items-center gap-3">
+                  <span class="text-xs font-semibold text-secondary w-24">Auth Type</span>
+                  <select [ngModel]="authType()" (ngModelChange)="authType.set($event); markDirty()" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main">
+                    <option value="NONE">No Auth</option>
+                    <option value="BEARER">Bearer Token</option>
+                    <option value="BASIC">Basic Auth</option>
+                    <option value="API_KEY">API Key</option>
+                  </select>
+                </div>
+                @if (authType() === 'BEARER') {
+                  <div class="flex items-center gap-3">
+                    <span class="text-xs font-semibold text-secondary w-24">Token</span>
+                    <input type="text" [ngModel]="authToken()" (ngModelChange)="authToken.set($event); markDirty()" [placeholder]="'Bearer token or {{token}}'" class="flex-1 px-3 py-1.5 text-xs font-mono bg-subtle border border-app rounded-lg text-main" />
+                  </div>
+                }
+                @if (authType() === 'BASIC') {
+                  <div class="grid grid-cols-2 gap-3">
+                    <input type="text" [ngModel]="authUsername()" (ngModelChange)="authUsername.set($event); markDirty()" placeholder="Username" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <input type="password" [ngModel]="authPassword()" (ngModelChange)="authPassword.set($event); markDirty()" placeholder="Password" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                  </div>
+                }
+                @if (authType() === 'API_KEY') {
+                  <div class="grid grid-cols-3 gap-2">
+                    <input type="text" [ngModel]="authApiKeyName()" (ngModelChange)="authApiKeyName.set($event); markDirty()" placeholder="Key Name" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <input type="text" [ngModel]="authApiKeyValue()" (ngModelChange)="authApiKeyValue.set($event); markDirty()" placeholder="Value" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <select [ngModel]="authApiKeyIn()" (ngModelChange)="authApiKeyIn.set($event); markDirty()" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main">
+                      <option value="HEADER">Header</option>
+                      <option value="QUERY">Query Param</option>
+                    </select>
                   </div>
                 }
               </div>
@@ -394,9 +416,9 @@
                 </div>
                 @for (row of headerRows(); track $index) {
                   <div class="flex items-center gap-2">
-                    <input type="checkbox" [(ngModel)]="row.enabled" class="rounded" />
-                    <input type="text" [(ngModel)]="row.key" placeholder="Header" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <input type="text" [(ngModel)]="row.value" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <input type="checkbox" [(ngModel)]="row.enabled" (ngModelChange)="markDirty()" class="rounded" />
+                    <input type="text" [(ngModel)]="row.key" (ngModelChange)="markDirty()" placeholder="Header" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                    <input type="text" [(ngModel)]="row.value" (ngModelChange)="markDirty()" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
                     <button type="button" (click)="removeRow('headers', $index)" class="text-xs text-rose-600 dark:text-rose-400 px-2 cursor-pointer">✕</button>
                   </div>
                 }
@@ -411,7 +433,7 @@
                 </div>
                 <textarea
                   [ngModel]="bodyText()"
-                  (ngModelChange)="bodyText.set($event)"
+                  (ngModelChange)="bodyText.set($event); markDirty()"
                   placeholder='{"key": "value"}'
                   class="flex-1 w-full p-3 text-xs font-mono bg-subtle border border-app rounded-xl text-main focus:outline-none focus:border-bhagwa-600 resize-none"
                 ></textarea>
@@ -420,7 +442,7 @@
 
             @if (activeRequestTab() === 'scripts') {
               @if (!selectedApi()) {
-                <p class="text-xs text-muted">Save or select an API endpoint to view or manage Pre-Request and Post-Response scripts.</p>
+                <p class="text-xs text-muted">Save or select an API endpoint to attach GraalJS Pre-Request or Post-Response scripts.</p>
               } @else {
                 <div class="space-y-3">
                   @if (canEditProject()) {
@@ -429,18 +451,15 @@
                         <option value="PRE_REQUEST">Pre-Request</option>
                         <option value="POST_RESPONSE">Post-Response</option>
                       </select>
-                      <input type="text" [ngModel]="newScriptContent()" (ngModelChange)="newScriptContent.set($event)" placeholder="console.log('running...');" class="flex-1 px-2.5 py-1.5 text-xs font-mono bg-subtle border border-app rounded-lg text-main" />
+                      <input type="text" [ngModel]="newScriptContent()" (ngModelChange)="newScriptContent.set($event)" placeholder="aura.test('status 200', () => { if (aura.response.status !== 200) throw 'fail'; });" class="flex-1 px-2.5 py-1.5 text-xs font-mono bg-subtle border border-app rounded-lg text-main" />
                       <button type="button" (click)="addScript()" class="px-3 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">Add</button>
                     </div>
-                  }
-                  @if (scripts().length === 0) {
-                    <p class="text-xs text-muted">No scripts attached to this API.</p>
                   }
                   @for (s of scripts(); track s.id) {
                     <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-subtle border border-app text-xs">
                       <div class="flex items-center gap-2 min-w-0">
                         @if (canEditProject()) {
-                          <input type="checkbox" [checked]="s.enabled" (change)="toggleScriptEnabled(s)" class="rounded cursor-pointer" title="Enable/Disable Script" />
+                          <input type="checkbox" [checked]="s.enabled" (change)="toggleScriptEnabled(s)" class="rounded cursor-pointer" />
                         }
                         <span class="px-1.5 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa font-bold text-[10px]">{{ s.type }}</span>
                         <span class="font-mono truncate text-main" [class.opacity-50]="!s.enabled">{{ s.content }}</span>
@@ -456,7 +475,7 @@
 
             @if (activeRequestTab() === 'tests') {
               @if (!selectedApi()) {
-                <p class="text-xs text-muted">Save or select an API endpoint to view or manage Test Cases.</p>
+                <p class="text-xs text-muted">Save or select an API endpoint to manage Test Cases.</p>
               } @else {
                 <div class="space-y-3">
                   @if (canEditProject()) {
@@ -466,14 +485,11 @@
                       <button type="button" (click)="addTestCase()" class="px-3 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">Add</button>
                     </div>
                   }
-                  @if (testCases().length === 0) {
-                    <p class="text-xs text-muted">No test cases for this API.</p>
-                  }
                   @for (tc of testCases(); track tc.id) {
                     <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-subtle border border-app text-xs">
                       <div class="flex items-center gap-2">
                         @if (canEditProject()) {
-                          <input type="checkbox" [checked]="tc.enabled" (change)="toggleTestCaseEnabled(tc)" class="rounded cursor-pointer" title="Enable/Disable Test Case" />
+                          <input type="checkbox" [checked]="tc.enabled" (change)="toggleTestCaseEnabled(tc)" class="rounded cursor-pointer" />
                         }
                         <span class="font-semibold text-main" [class.opacity-50]="!tc.enabled">{{ tc.name }}</span>
                         @if (tc.expectedStatus) {
@@ -490,6 +506,13 @@
             }
           </div>
 
+          <!-- Draggable Horizontal Splitter -->
+          <div
+            (mousedown)="startResize($event)"
+            class="h-1.5 bg-subtle border-y border-app hover:bg-bhagwa-500/30 cursor-row-resize shrink-0 transition-colors"
+            title="Drag to resize Request / Response panes"
+          ></div>
+
           <!-- Response Area -->
           <div class="flex-1 flex flex-col overflow-hidden bg-app">
             @if (!executionResponse()) {
@@ -498,56 +521,46 @@
               </div>
             } @else {
               @let res = executionResponse()!;
-              <div class="px-4 py-2.5 bg-surface border-b border-app flex flex-wrap items-center justify-between gap-3">
-                <div class="flex items-center gap-2">
-                  <button
-                    type="button"
-                    (click)="activeResponseTab.set('body')"
-                    class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer"
-                    [ngClass]="activeResponseTab() === 'body' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'"
-                  >
-                    Body
-                  </button>
-                  <button
-                    type="button"
-                    (click)="activeResponseTab.set('headers')"
-                    class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer"
-                    [ngClass]="activeResponseTab() === 'headers' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'"
-                  >
-                    Headers ({{ responseHeaderEntries().length }})
+              <div class="px-4 py-2 bg-surface border-b border-app flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-1.5">
+                  <button type="button" (click)="activeResponseTab.set('body')" class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="activeResponseTab() === 'body' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'">Body</button>
+                  <button type="button" (click)="activeResponseTab.set('headers')" class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="activeResponseTab() === 'headers' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'">Headers ({{ responseHeaderEntries().length }})</button>
+                  <button type="button" (click)="activeResponseTab.set('scripts')" class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="activeResponseTab() === 'scripts' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'">
+                    Scripts ({{ (res.scriptAssertions?.length || 0) + (res.scriptLogs?.length || 0) }})
                   </button>
                 </div>
 
-                <div class="flex items-center gap-3 text-xs">
-                  @if (res.success) {
-                    <span class="px-2 py-0.5 rounded-lg border font-bold" [ngClass]="statusBadgeClass(res.statusCode)">
-                      {{ res.statusCode }} {{ res.statusText }}
-                    </span>
-                  } @else {
-                    <span class="px-2 py-0.5 rounded-lg border font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20">
-                      ✕ Request Failed
-                    </span>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  @if (activeResponseTab() === 'body' && res.body) {
+                    <div class="flex items-center bg-subtle rounded-lg p-0.5">
+                      <button type="button" (click)="responseFormatMode.set('pretty')" class="px-2 py-0.5 text-[11px] rounded-md cursor-pointer" [ngClass]="responseFormatMode() === 'pretty' ? 'bg-surface text-main font-semibold' : 'text-muted'">Pretty</button>
+                      <button type="button" (click)="responseFormatMode.set('raw')" class="px-2 py-0.5 text-[11px] rounded-md cursor-pointer" [ngClass]="responseFormatMode() === 'raw' ? 'bg-surface text-main font-semibold' : 'text-muted'">Raw</button>
+                    </div>
+                    <input type="text" [ngModel]="responseSearchQuery()" (ngModelChange)="responseSearchQuery.set($event)" placeholder="Filter lines..." class="w-28 px-2 py-1 text-[11px] bg-subtle border border-app rounded-lg text-main" />
+                    <button type="button" (click)="copyText(formattedResponseBody(), 'Response')" class="px-2 py-1 text-[11px] bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer">Copy</button>
+                    <button type="button" (click)="downloadResponse()" class="px-2 py-1 text-[11px] bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer">Save</button>
                   }
-                  <span class="text-muted">Time: <strong class="text-main">{{ res.durationMs }} ms</strong></span>
-                  <span class="text-muted">Size: <strong class="text-main">{{ res.sizeBytes }} B</strong></span>
+
+                  @if (res.success) {
+                    <span class="px-2 py-0.5 rounded-lg border font-bold" [ngClass]="statusBadgeClass(res.statusCode)">{{ res.statusCode }} {{ res.statusText }}</span>
+                  } @else {
+                    <span class="px-2 py-0.5 rounded-lg border font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20">✕ Failed</span>
+                  }
+                  <span class="text-muted"><strong class="text-main">{{ res.durationMs }} ms</strong></span>
+                  <span class="text-muted"><strong class="text-main">{{ res.sizeBytes }} B</strong></span>
                 </div>
               </div>
 
               <div class="flex-1 overflow-y-auto p-4">
                 @if (!res.success && res.error) {
-                  <div class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-mono">
-                    {{ res.error }}
-                  </div>
+                  <div class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-mono">{{ res.error }}</div>
                 } @else if (activeResponseTab() === 'body') {
                   <pre class="text-xs font-mono text-main whitespace-pre-wrap break-words bg-surface border border-app rounded-xl p-4">{{ formattedResponseBody() || '(Empty response body)' }}</pre>
-                } @else {
+                } @else if (activeResponseTab() === 'headers') {
                   <div class="bg-surface border border-app rounded-xl overflow-hidden">
                     <table class="w-full text-xs text-left">
                       <thead class="bg-subtle text-muted uppercase text-[10px] font-bold border-b border-app">
-                        <tr>
-                          <th class="px-3 py-2">Header</th>
-                          <th class="px-3 py-2">Value</th>
-                        </tr>
+                        <tr><th class="px-3 py-2">Header</th><th class="px-3 py-2">Value</th></tr>
                       </thead>
                       <tbody>
                         @for (h of responseHeaderEntries(); track h.key) {
@@ -559,6 +572,21 @@
                       </tbody>
                     </table>
                   </div>
+                } @else {
+                  <div class="space-y-3">
+                    @for (a of (res.scriptAssertions || []); track $index) {
+                      <div class="p-2.5 rounded-xl border text-xs flex items-center justify-between" [ngClass]="a.passed ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'">
+                        <span class="font-semibold">{{ a.passed ? '✓' : '✕' }} {{ a.name }}</span>
+                        @if (a.error) { <span class="font-mono text-[11px]">{{ a.error }}</span> }
+                      </div>
+                    }
+                    @for (log of (res.scriptLogs || []); track $index) {
+                      <pre class="text-xs font-mono text-secondary bg-surface border border-app rounded-lg p-2.5">{{ log }}</pre>
+                    }
+                    @if ((res.scriptAssertions?.length || 0) === 0 && (res.scriptLogs?.length || 0) === 0) {
+                      <p class="text-xs text-muted">No script logs or assertions emitted for this request.</p>
+                    }
+                  </div>
                 }
               </div>
             }
@@ -567,6 +595,69 @@
       </section>
     </div>
   </div>
+
+  <!-- API Change History Drawer -->
+  @if (showEntityHistoryDrawer()) {
+    <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end" (click)="showEntityHistoryDrawer.set(false)">
+      <div class="w-full max-w-md bg-surface-elevated border-l border-app h-full p-6 overflow-y-auto space-y-4 shadow-2xl" (click)="$event.stopPropagation()">
+        <div class="flex items-center justify-between border-b border-app pb-3">
+          <div>
+            <h2 class="text-base font-bold text-main">API Change History</h2>
+            <p class="text-[11px] text-muted">{{ selectedApi()?.name }}</p>
+          </div>
+          <button type="button" (click)="showEntityHistoryDrawer.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
+        </div>
+
+        <div class="space-y-2.5">
+          @for (log of entityHistoryLogs(); track log.id) {
+            <div class="p-3 rounded-xl bg-subtle border border-app text-xs space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-bhagwa">{{ log.action }}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface border border-app text-secondary">{{ log.actorRole }}</span>
+              </div>
+              <p class="text-[11px] text-secondary">
+                By <strong class="text-main">{{ log.actorName || log.actorEmail || 'System' }}</strong> • {{ log.createdAt | date: 'short' }}
+              </p>
+              @if (log.diff && log.diff.length > 0) {
+                <div class="space-y-1 pt-1 border-t border-app">
+                  @for (d of log.diff; track d.field) {
+                    <div class="text-[11px] font-mono">
+                      <span class="font-semibold text-main">{{ d.field }}:</span>
+                      <span class="text-rose-600 dark:text-rose-400"> {{ d.oldValue ?? 'null' }}</span> →
+                      <span class="text-emerald-600 dark:text-emerald-400">{{ d.newValue ?? 'null' }}</span>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          } @empty {
+            <p class="text-xs text-muted text-center py-6">No changes recorded for this API yet.</p>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Code Snippet Modal -->
+  @if (showCodeModal()) {
+    <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" (click)="showCodeModal.set(false)">
+      <div class="w-full max-w-xl bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl" (click)="$event.stopPropagation()">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-main">Code Snippet</h2>
+          <button type="button" (click)="showCodeModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" (click)="codeSnippetLang.set('curl')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'curl' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">cURL</button>
+          <button type="button" (click)="codeSnippetLang.set('fetch')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'fetch' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">JavaScript fetch</button>
+          <button type="button" (click)="codeSnippetLang.set('java')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'java' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">Java HttpClient</button>
+        </div>
+        <pre class="p-4 rounded-xl bg-subtle border border-app text-xs font-mono text-main overflow-x-auto whitespace-pre-wrap">{{ generatedCodeSnippet() }}</pre>
+        <div class="flex justify-end">
+          <button type="button" (click)="copyText(generatedCodeSnippet(), 'Code snippet')" class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">Copy Snippet</button>
+        </div>
+      </div>
+    </div>
+  }
 
   <!-- Create / Edit Project Modal -->
   @if (showProjectModal()) {
@@ -610,9 +701,6 @@
         </div>
 
         <div class="space-y-2">
-          @if (environments().length === 0) {
-            <p class="text-xs text-muted">No environments configured yet.</p>
-          }
           @for (env of environments(); track env.id) {
             <div class="flex items-center justify-between p-2.5 rounded-xl bg-subtle border border-app text-xs">
               <div>

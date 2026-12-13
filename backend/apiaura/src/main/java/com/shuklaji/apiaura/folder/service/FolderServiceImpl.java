@@ -1,5 +1,9 @@
 package com.shuklaji.apiaura.folder.service;
 
+import com.shuklaji.apiaura.audit.service.AuditEventPublisher;
+import com.shuklaji.apiaura.audit.util.AuditSnapshotMapper;
+import com.shuklaji.apiaura.common.enums.AuditAction;
+import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
 import com.shuklaji.apiaura.folder.dto.request.CreateFolderRequest;
@@ -22,6 +26,7 @@ public class FolderServiceImpl implements FolderService {
 
     private final FolderRepository folderRepository;
     private final ProjectAccessHelper projectAccessHelper;
+    private final AuditEventPublisher auditPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -62,7 +67,13 @@ public class FolderServiceImpl implements FolderService {
         folder.setDescription(request.getDescription());
         folder.setSortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0);
 
-        return toResponse(folderRepository.save(folder));
+        Folder saved = folderRepository.save(folder);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.FOLDER, saved.getId(), saved.getName(),
+                AuditAction.CREATED, userId, null, AuditSnapshotMapper.fromFolder(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -70,8 +81,10 @@ public class FolderServiceImpl implements FolderService {
     public FolderResponse update(UUID folderId, UUID userId, UpdateFolderRequest request) {
         Folder folder = folderRepository.findById(folderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Folder not found"));
-        UUID projectId = folder.getProject().getId();
+        Project project = folder.getProject();
+        UUID projectId = project.getId();
         projectAccessHelper.requireEditor(projectId, userId);
+        var before = AuditSnapshotMapper.fromFolder(folder);
 
         if (request.getParentFolderId() != null) {
             if (request.getParentFolderId().equals(folderId)) {
@@ -94,7 +107,13 @@ public class FolderServiceImpl implements FolderService {
             folder.setSortOrder(request.getSortOrder());
         }
 
-        return toResponse(folderRepository.save(folder));
+        Folder saved = folderRepository.save(folder);
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                projectId, AuditEntityType.FOLDER, saved.getId(), saved.getName(),
+                AuditAction.UPDATED, userId, before, AuditSnapshotMapper.fromFolder(saved)
+        );
+        return toResponse(saved);
     }
 
     @Override
@@ -102,8 +121,18 @@ public class FolderServiceImpl implements FolderService {
     public void delete(UUID folderId, UUID userId) {
         Folder folder = folderRepository.findById(folderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Folder not found"));
-        projectAccessHelper.requireEditor(folder.getProject().getId(), userId);
+        Project project = folder.getProject();
+        projectAccessHelper.requireEditor(project.getId(), userId);
+        var before = AuditSnapshotMapper.fromFolder(folder);
+        String name = folder.getName();
+
         folderRepository.delete(folder);
+
+        auditPublisher.publishChange(
+                project.getOrganization() != null ? project.getOrganization().getId() : null,
+                project.getId(), AuditEntityType.FOLDER, folderId, name,
+                AuditAction.DELETED, userId, before, null
+        );
     }
 
     private FolderResponse toResponse(Folder folder) {

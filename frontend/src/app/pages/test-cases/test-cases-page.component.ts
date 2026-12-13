@@ -6,6 +6,7 @@ import {
   ProjectDto,
   ProjectMemberRole,
   TestCaseDto,
+  TestSuiteRunResponse,
 } from '../../core/models/workspace.models';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
@@ -20,11 +21,11 @@ import { WorkspaceService } from '../../core/services/workspace.service';
         <div>
           <h1 class="text-xl font-bold text-main">Test Cases</h1>
           <p class="text-xs text-secondary mt-0.5">
-            Manage automated API test cases and expected status assertions.
+            Manage and execute automated API test cases and expected status assertions.
           </p>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <select
             [ngModel]="selectedProjectId()"
             (ngModelChange)="selectProject($event)"
@@ -52,6 +53,17 @@ import { WorkspaceService } from '../../core/services/workspace.service';
             <span class="text-[10px] font-bold uppercase px-2 py-1 rounded-lg bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
               {{ currentRole() }}
             </span>
+          }
+
+          @if (selectedApiId() && testCases().length > 0) {
+            <button
+              type="button"
+              [disabled]="isRunning()"
+              (click)="runAllTests()"
+              class="px-4 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 disabled:opacity-60 text-white text-xs font-semibold rounded-xl shadow-sm cursor-pointer"
+            >
+              {{ isRunning() ? 'Running...' : '▶ Run All Tests' }}
+            </button>
           }
         </div>
       </div>
@@ -141,6 +153,57 @@ import { WorkspaceService } from '../../core/services/workspace.service';
           }
         </div>
       }
+
+      <!-- Test Suite Run Results -->
+      @if (runReport()) {
+        @let report = runReport()!;
+        <div class="bg-surface border border-app rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-subtle pb-3">
+            <div class="flex items-center gap-3 text-xs">
+              <span
+                class="px-2.5 py-1 rounded-lg border font-bold"
+                [ngClass]="
+                  report.failedTests === 0
+                    ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                    : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
+                "
+              >
+                {{ report.passedTests }}/{{ report.totalTests }} Passed
+              </span>
+              <span class="text-muted">Total Time: <strong class="text-main">{{ report.totalDurationMs }} ms</strong></span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            @for (r of report.results; track r.testCaseId) {
+              <div class="p-3 rounded-xl border border-app bg-app text-xs space-y-1">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="text-[10px] font-bold px-2 py-0.5 rounded border"
+                      [ngClass]="
+                        r.passed
+                          ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                          : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
+                      "
+                    >
+                      {{ r.passed ? 'PASS' : 'FAIL' }}
+                    </span>
+                    <span class="font-bold text-main">{{ r.testCaseName }}</span>
+                  </div>
+                  <div class="flex items-center gap-3 text-muted">
+                    <span>HTTP {{ r.actualStatus ?? '-' }} (expected {{ r.expectedStatus ?? '-' }})</span>
+                    <span>{{ r.durationMs }} ms</span>
+                  </div>
+                </div>
+                @for (err of r.assertionErrors; track $index) {
+                  <p class="text-[11px] font-mono text-rose-600 dark:text-rose-400">✕ {{ err }}</p>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      }
     </div>
   `,
 })
@@ -157,6 +220,8 @@ export class TestCasesPageComponent implements OnInit {
 
   readonly newName = signal<string>('');
   readonly newStatus = signal<number>(200);
+  readonly isRunning = signal<boolean>(false);
+  readonly runReport = signal<TestSuiteRunResponse | null>(null);
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
@@ -182,6 +247,7 @@ export class TestCasesPageComponent implements OnInit {
     this.apis.set([]);
     this.selectedApiId.set(null);
     this.testCases.set([]);
+    this.runReport.set(null);
 
     const userId = this.authService.currentUser()?.id;
     if (userId) {
@@ -211,12 +277,29 @@ export class TestCasesPageComponent implements OnInit {
 
   selectApi(apiId: string | null): void {
     this.selectedApiId.set(apiId);
+    this.runReport.set(null);
     if (!apiId) {
       this.testCases.set([]);
       return;
     }
     this.workspaceService.getTestCases(apiId).subscribe({
       next: (list) => this.testCases.set(list),
+    });
+  }
+
+  runAllTests(): void {
+    const apiId = this.selectedApiId();
+    if (!apiId) return;
+    this.isRunning.set(true);
+    this.workspaceService.runApiTests(apiId).subscribe({
+      next: (report) => {
+        this.runReport.set(report);
+        this.isRunning.set(false);
+      },
+      error: (err) => {
+        this.isRunning.set(false);
+        this.errorMessage.set(err?.error?.message || 'Failed to run tests');
+      },
     });
   }
 

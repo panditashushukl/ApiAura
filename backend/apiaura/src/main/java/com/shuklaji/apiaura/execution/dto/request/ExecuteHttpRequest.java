@@ -27,7 +27,11 @@ public class ExecuteHttpRequest {
 
     private String body;
 
+    private Map<String, Object> authConfig;
+
     private UUID environmentId;
+
+    private UUID projectId;
 
     @Min(value = 100, message = "Timeout must be at least 100 ms")
     @Max(value = 120000, message = "Timeout must be at most 120000 ms")
