@@ -281,6 +281,16 @@
               }
               <button
                 type="button"
+                (click)="showAiCopilot.set(!showAiCopilot())"
+                id="workbench-ai-copilot-btn"
+                class="px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer"
+                [ngClass]="showAiCopilot() ? 'bg-bhagwa-600 text-white border-bhagwa-600' : 'bg-bhagwa-500/10 text-bhagwa border-bhagwa-500/25 hover:bg-bhagwa-500/20'"
+                title="Toggle AI Copilot Drawer"
+              >
+                ✦ AI Copilot
+              </button>
+              <button
+                type="button"
                 (click)="toggleFullScreen()"
                 id="workbench-fullscreen-btn"
                 class="flex items-center gap-1.5 px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
@@ -593,6 +603,20 @@
           </div>
         </div>
       </section>
+
+      <!-- Collapsible Right-Hand AI Copilot Drawer -->
+      @if (showAiCopilot()) {
+        <aside class="w-96 border-l border-app bg-surface shrink-0 flex flex-col overflow-hidden">
+          <app-ai-copilot-panel
+            [projectId]="selectedProjectId()"
+            [environmentId]="selectedEnvironmentId()"
+            [focusApiId]="selectedApi()?.id ?? null"
+            [lastExecutionSummary]="aiExecutionSummary()"
+            [compact]="true"
+            (closePanel)="showAiCopilot.set(false)"
+          />
+        </aside>
+      }
     </div>
   </div>
 

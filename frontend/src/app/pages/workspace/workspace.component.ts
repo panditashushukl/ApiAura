@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { AiCopilotPanelComponent } from '../../components/ai-copilot/ai-copilot-panel.component';
 import { LogoComponent } from '../../components/logo/logo';
 import {
   ActivityAuditLogDto,
@@ -17,6 +18,7 @@ import {
   ScriptType,
   TestCaseDto,
 } from '../../core/models/workspace.models';
+import { AiChatService } from '../../core/services/ai-chat.service';
 import { AuthModalService } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
@@ -49,13 +51,14 @@ export interface RequestTabState {
 @Component({
   selector: 'app-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, LogoComponent],
+  imports: [CommonModule, FormsModule, LogoComponent, AiCopilotPanelComponent],
   templateUrl: './workspace.component.html',
 })
 export class WorkspaceComponent implements OnInit {
   readonly authService = inject(AuthService);
   readonly authModalService = inject(AuthModalService);
   private readonly workspaceService = inject(WorkspaceService);
+  private readonly aiChatService = inject(AiChatService);
 
   readonly httpMethods: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -137,6 +140,24 @@ export class WorkspaceComponent implements OnInit {
   private resizeStartHeight = 230;
 
   readonly isFullScreen = signal<boolean>(false);
+  readonly showAiCopilot = signal<boolean>(false);
+
+  readonly aiExecutionSummary = computed<string | null>(() => {
+    const res = this.executionResponse();
+    if (!res) return null;
+    const bodyPreview = res.body ? res.body.slice(0, 1500) : '';
+    return [
+      `Method: ${res.method}`,
+      `Resolved URL: ${res.resolvedUrl}`,
+      `Success: ${res.success}`,
+      res.statusCode != null ? `Status: ${res.statusCode} ${res.statusText ?? ''}` : null,
+      `Duration: ${res.durationMs} ms`,
+      res.error ? `Error: ${res.error}` : null,
+      bodyPreview ? `Response Body Preview:\n${bodyPreview}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
 
   // Code Snippet Modal
   readonly showCodeModal = signal<boolean>(false);
@@ -261,6 +282,23 @@ export class WorkspaceComponent implements OnInit {
       const pid = this.workspaceService.activeProjectId();
       if (this.authService.isAuthenticated() && pid) {
         this.onProjectChanged(pid);
+      }
+    });
+
+    let lastMutationCount = 0;
+    effect(() => {
+      const count = this.aiChatService.mutatedProjectCounter();
+      if (count > lastMutationCount) {
+        lastMutationCount = count;
+        const pid = this.selectedProjectId();
+        if (pid) {
+          this.loadFolders(pid);
+          this.loadEnvironments(pid);
+          const api = this.selectedApi();
+          if (api) {
+            this.loadApiExtras(api.id);
+          }
+        }
       }
     });
   }

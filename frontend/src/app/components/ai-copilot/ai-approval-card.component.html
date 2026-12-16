@@ -1,0 +1,118 @@
+@let a = action();
+<div
+  class="rounded-xl border p-3 text-xs space-y-2.5 transition-colors"
+  [ngClass]="a.status === 'PENDING' ? 'bg-surface-elevated border-bhagwa shadow-sm' : 'bg-subtle border-app'"
+>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-1.5 min-w-0">
+      <span
+        class="px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wide shrink-0"
+        [ngClass]="riskBadgeClass()"
+      >
+        {{ riskGlyph() }} {{ a.riskLevel }}
+      </span>
+      <span class="font-mono font-bold text-main truncate">{{ a.toolName }}</span>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span
+        class="px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase"
+        [ngClass]="statusBadgeClass()"
+      >
+        {{ statusGlyph() }} {{ a.status }}
+      </span>
+      <button
+        type="button"
+        (click)="showDetails.set(!showDetails())"
+        class="px-1.5 py-0.5 rounded text-[11px] text-secondary hover:text-main hover:bg-surface-hover cursor-pointer"
+      >
+        {{ showDetails() ? 'Hide' : 'Details' }}
+      </button>
+    </div>
+  </div>
+
+  @if (showDetails()) {
+    @if (a.status === 'PENDING') {
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label class="text-[10px] font-bold uppercase tracking-wider text-muted">
+            Action Parameters (Editable before approval)
+          </label>
+        </div>
+        <textarea
+          [ngModel]="payloadJson()"
+          (ngModelChange)="payloadJson.set($event)"
+          rows="5"
+          class="w-full p-2 text-[11px] font-mono bg-subtle border border-app rounded-lg text-main focus:outline-none focus:border-bhagwa-600"
+        ></textarea>
+        @if (parseError()) {
+          <p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+            ✕ {{ parseError() }}
+          </p>
+        }
+      </div>
+
+      @if (showRejectInput()) {
+        <div class="flex items-center gap-2">
+          <input
+            type="text"
+            [ngModel]="rejectReason()"
+            (ngModelChange)="rejectReason.set($event)"
+            placeholder="Optional rejection reason..."
+            class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main focus:outline-none focus:border-bhagwa-600"
+          />
+          <button
+            type="button"
+            [disabled]="busy()"
+            (click)="onReject()"
+            class="px-3 py-1.5 text-[11px] font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-60"
+          >
+            Confirm Reject
+          </button>
+          <button
+            type="button"
+            (click)="showRejectInput.set(false)"
+            class="px-2 py-1.5 text-[11px] text-muted hover:text-main cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      } @else {
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            [disabled]="busy()"
+            (click)="showRejectInput.set(true)"
+            class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-app bg-surface text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer disabled:opacity-60"
+          >
+            ✕ Reject
+          </button>
+          <button
+            type="button"
+            [disabled]="busy()"
+            (click)="onConfirm()"
+            class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-bhagwa-600 hover:bg-bhagwa-700 text-white shadow-xs cursor-pointer disabled:opacity-60"
+          >
+            ✓ Confirm &amp; Execute
+          </button>
+        </div>
+      }
+    } @else {
+      <div class="space-y-1.5">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-muted">Payload</p>
+        <pre class="p-2 rounded-lg bg-surface border border-app text-[11px] font-mono text-secondary overflow-x-auto max-h-36">{{ payloadJson() }}</pre>
+
+        @if (a.errorMessage) {
+          <div class="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[11px] font-mono">
+            ✕ {{ a.errorMessage }}
+          </div>
+        }
+
+        @if (a.result) {
+          <p class="text-[10px] font-bold uppercase tracking-wider text-muted">Result</p>
+          <pre class="p-2 rounded-lg bg-surface border border-app text-[11px] font-mono text-main overflow-x-auto max-h-44">{{ formattedResult() }}</pre>
+        }
+      </div>
+    }
+  }
+</div>

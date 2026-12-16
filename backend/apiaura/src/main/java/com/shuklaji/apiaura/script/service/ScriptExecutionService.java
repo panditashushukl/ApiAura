@@ -2,10 +2,12 @@ package com.shuklaji.apiaura.script.service;
 
 import com.shuklaji.apiaura.execution.dto.response.ScriptAssertionResult;
 import com.shuklaji.apiaura.script.entity.Script;
-import lombok.RequiredArgsConstructor;
+import jakarta.annotation.PreDestroy;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -14,15 +16,38 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Sandboxed GraalJS script runner for PRE_REQUEST and POST_RESPONSE scripts.
  */
 @Service
-@RequiredArgsConstructor
 public class ScriptExecutionService {
 
     private final ObjectMapper objectMapper;
+    private final long maxExecutionTimeMs;
+    private final ScheduledExecutorService watchdogExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "graaljs-timeout-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @Autowired
+    public ScriptExecutionService(
+            ObjectMapper objectMapper,
+            @org.springframework.beans.factory.annotation.Value("${security.scripting.max-execution-time-ms:1000}") long maxExecutionTimeMs
+    ) {
+        this.objectMapper = objectMapper;
+        this.maxExecutionTimeMs = maxExecutionTimeMs > 0 ? maxExecutionTimeMs : 1000L;
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        watchdogExecutor.shutdownNow();
+    }
 
     public ScriptExecutionResult executeScripts(
             List<Script> scripts,
@@ -53,6 +78,19 @@ public class ScriptExecutionService {
                 .allowCreateThread(false)
                 .option("engine.WarnInterpreterOnly", "false")
                 .build()) {
+
+            ScheduledFuture<?> timeoutTask = watchdogExecutor.schedule(
+                    () -> {
+                        try {
+                            ctx.close(true);
+                        } catch (Exception ignored) {
+                        }
+                    },
+                    maxExecutionTimeMs,
+                    TimeUnit.MILLISECONDS
+            );
+
+            try {
 
             String envJson = objectMapper.writeValueAsString(workingVars);
             String headersJson = objectMapper.writeValueAsString(workingHeaders);
@@ -109,9 +147,19 @@ public class ScriptExecutionService {
                 }
                 try {
                     ctx.eval("js", script.getContent());
+                } catch (PolyglotException ex) {
+                    if (ex.isCancelled()) {
+                        logs.add("Script error: Script execution timed out after " + maxExecutionTimeMs + " ms");
+                        break;
+                    }
+                    logs.add("Script error: " + ex.getMessage());
                 } catch (Exception ex) {
                     logs.add("Script error: " + ex.getMessage());
                 }
+            }
+
+            if (Thread.currentThread().isInterrupted()) {
+                Thread.interrupted();
             }
 
             Value resultJsonVal = ctx.eval("js", "JSON.stringify({ env: __env, headers: __headers, logs: __logs, tests: __tests })");
@@ -144,6 +192,15 @@ public class ScriptExecutionService {
                     }
                 }
             }
+            } finally {
+                timeoutTask.cancel(false);
+            }
+        } catch (PolyglotException ex) {
+            if (ex.isCancelled()) {
+                logs.add("Script execution timed out after " + maxExecutionTimeMs + " ms");
+            } else {
+                logs.add("Script engine error: " + ex.getMessage());
+            }
         } catch (Exception ex) {
             logs.add("Script engine error: " + ex.getMessage());
         }
@@ -154,5 +211,27 @@ public class ScriptExecutionService {
                 .logs(logs)
                 .assertions(assertions)
                 .build();
+    }
+
+    /**
+     * Validates JavaScript syntax inside a locked-down GraalJS sandbox without executing side effects.
+     */
+    public String validateJavaScriptSyntax(String content) {
+        if (content == null || content.isBlank()) {
+            return "Script content must not be empty";
+        }
+        try (Context ctx = Context.newBuilder("js")
+                .allowHostAccess(HostAccess.NONE)
+                .allowIO(false)
+                .allowCreateThread(false)
+                .option("engine.WarnInterpreterOnly", "false")
+                .build()) {
+            ctx.parse("js", content);
+            return null;
+        } catch (PolyglotException ex) {
+            return ex.getMessage() != null ? ex.getMessage() : "Invalid JavaScript syntax";
+        } catch (Exception ex) {
+            return ex.getMessage() != null ? ex.getMessage() : "Script validation error";
+        }
     }
 }

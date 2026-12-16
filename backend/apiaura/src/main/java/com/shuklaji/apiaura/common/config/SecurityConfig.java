@@ -5,6 +5,7 @@ import com.shuklaji.apiaura.common.security.JwtAuthenticationFilter;
 import com.shuklaji.apiaura.common.security.RestAccessDeniedHandler;
 import com.shuklaji.apiaura.common.security.RestAuthenticationEntryPoint;
 import com.shuklaji.apiaura.common.security.TokenRevocationValidator;
+import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -87,6 +88,7 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                         .anyRequest().authenticated()

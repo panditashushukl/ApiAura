@@ -10,5 +10,6 @@ public enum AuditEntityType {
     SCRIPT,
     WORKBENCH,
     WORKFLOW,
-    MONITOR
+    MONITOR,
+    AI_ACTION
 }

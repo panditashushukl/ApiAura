@@ -52,6 +52,14 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'ai',
+    loadComponent: () =>
+      import('./pages/ai-assistant/ai-assistant-page.component').then(
+        (m) => m.AiAssistantPageComponent,
+      ),
+    canActivate: [authGuard],
+  },
+  {
     path: 'activity-logs',
     loadComponent: () =>
       import('./pages/activity-logs/activity-logs-page.component').then(

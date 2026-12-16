@@ -63,6 +63,7 @@ public class HttpExecutionServiceImpl implements HttpExecutionService {
     private final ScriptExecutionService scriptExecutionService;
     private final ExecutionLogRepository executionLogRepository;
     private final AuditEventPublisher auditPublisher;
+    private final UrlSecurityValidator urlSecurityValidator;
 
     @Override
     @Transactional
@@ -301,10 +302,7 @@ public class HttpExecutionServiceImpl implements HttpExecutionService {
 
         try {
             URI uri = buildUri(resolvedUrl, rawQueryParams, variables);
-            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
-            if (!"http".equals(scheme) && !"https".equals(scheme)) {
-                throw new BadRequestException("Only http and https URLs are supported");
-            }
+            urlSecurityValidator.validate(uri);
 
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(uri)

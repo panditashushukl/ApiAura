@@ -50,6 +50,10 @@ describe('SidebarComponent', () => {
     const profileLink = fixture.nativeElement.querySelector('#sidebar-profile-link');
     expect(profileLink).toBeTruthy();
     expect(profileLink.textContent).toContain('Profile');
+
+    const aiLink = fixture.nativeElement.querySelector('#sidebar-ai-link');
+    expect(aiLink).toBeTruthy();
+    expect(aiLink.textContent).toContain('AI Copilot');
   });
 
   it('should display Admin navigation option when user is an admin', () => {
