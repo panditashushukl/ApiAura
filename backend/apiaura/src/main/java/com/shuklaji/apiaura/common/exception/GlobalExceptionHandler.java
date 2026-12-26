@@ -99,15 +99,24 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
-    public ResponseEntity<ErrorResponse> handleAccessDeniedException(
+    public ResponseEntity<Object> handleAccessDeniedException(
             org.springframework.security.access.AccessDeniedException exception,
-            HttpServletRequest request
+            HttpServletRequest request,
+            jakarta.servlet.http.HttpServletResponse response
     ) {
         log.warn("Access denied for path={}: {}", request.getRequestURI(), exception.getMessage());
 
-        ErrorResponse response = ErrorResponse.builder()
+        if (response != null && response.isCommitted()) {
+            return null;
+        }
+        String message = "Access denied: you do not have permission to perform this action";
+        if (isEventStreamContext(request, response)) {
+            return buildSseErrorResponse(HttpStatus.FORBIDDEN, message);
+        }
+
+        ErrorResponse body = ErrorResponse.builder()
                 .success(false)
-                .message("Access denied: you do not have permission to perform this action")
+                .message(message)
                 .error(HttpStatus.FORBIDDEN.getReasonPhrase())
                 .path(request.getRequestURI())
                 .timestamp(Instant.now())
@@ -116,7 +125,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.FORBIDDEN)
-                .body(response);
+                .body(body);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -128,15 +137,54 @@ public class GlobalExceptionHandler {
         ));
     }
 
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleGenericException(
-            Exception exception,
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public ResponseEntity<Object> handleAsyncRequestNotUsable(
+            org.springframework.web.context.request.async.AsyncRequestNotUsableException exception,
             HttpServletRequest request
+    ) {
+        log.debug("Async connection closed before completion for path={}: {}",
+                request.getRequestURI(), exception.getMessage());
+        return null;
+    }
+
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestTimeoutException.class)
+    public ResponseEntity<Object> handleAsyncRequestTimeout(
+            org.springframework.web.context.request.async.AsyncRequestTimeoutException exception,
+            HttpServletRequest request,
+            jakarta.servlet.http.HttpServletResponse response
+    ) {
+        log.debug("Async request timed out for path={}", request.getRequestURI());
+        if ((response != null && response.isCommitted()) || isEventStreamContext(request, response)) {
+            return null;
+        }
+        ErrorResponse body = ErrorResponse.builder()
+                .success(false)
+                .message("Request timed out")
+                .error(HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase())
+                .path(request.getRequestURI())
+                .timestamp(Instant.now())
+                .traceId(MDC.get("traceId"))
+                .build();
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Object> handleGenericException(
+            Exception exception,
+            HttpServletRequest request,
+            jakarta.servlet.http.HttpServletResponse response
     ) {
         log.error("Unhandled exception occurred: path={}, message={}",
                 request.getRequestURI(), exception.getMessage(), exception);
 
-        ErrorResponse response = ErrorResponse.builder()
+        if (response != null && response.isCommitted()) {
+            return null;
+        }
+        if (isEventStreamContext(request, response)) {
+            return buildSseErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
+        }
+
+        ErrorResponse body = ErrorResponse.builder()
                 .success(false)
                 .message("An unexpected error occurred")
                 .error(HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase())
@@ -147,6 +195,43 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(response);
+                .body(body);
+    }
+
+    private boolean isEventStreamContext(
+            HttpServletRequest request,
+            jakarta.servlet.http.HttpServletResponse response
+    ) {
+        String contentType = response != null ? response.getContentType() : null;
+        if (contentType != null && contentType.contains(org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)) {
+            return true;
+        }
+        Object producible = request.getAttribute(org.springframework.web.servlet.HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
+        if (producible instanceof java.util.Collection<?> mediaTypes && !mediaTypes.isEmpty()) {
+            boolean hasSse = mediaTypes.stream()
+                    .map(Object::toString)
+                    .anyMatch(mt -> mt.contains(org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE));
+            boolean hasJson = mediaTypes.stream()
+                    .map(Object::toString)
+                    .anyMatch(mt -> mt.contains(org.springframework.http.MediaType.APPLICATION_JSON_VALUE));
+            if (hasSse && !hasJson) {
+                return true;
+            }
+        }
+        String accept = request.getHeader("Accept");
+        return accept != null
+                && accept.contains(org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
+                && !accept.contains(org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
+                && !accept.contains("*/*");
+    }
+
+    private ResponseEntity<Object> buildSseErrorResponse(HttpStatus status, String message) {
+        String escaped = message != null
+                ? message.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+                : "An unexpected error occurred";
+        String payload = "event: error\ndata: {\"type\":\"ERROR\",\"error\":\"" + escaped + "\"}\n\n";
+        return ResponseEntity.status(status)
+                .contentType(org.springframework.http.MediaType.TEXT_EVENT_STREAM)
+                .body(payload);
     }
 }

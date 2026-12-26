@@ -124,16 +124,20 @@ public class PlannerAgentNode implements AsyncNodeActionWithConfig<AuraAgentStat
                 : 0;
 
         Map<String, Object> updates = new LinkedHashMap<>();
-        updates.put(AuraAgentState.MESSAGES, List.of(aiMessage));
         updates.put(AuraAgentState.ITERATION_COUNT, state.iterationCount() + 1);
         updates.put(AuraAgentState.MODEL_NAME, modelProvider.modelName());
         updates.put(AuraAgentState.TOKEN_USAGE, state.tokenUsage() + tokens);
 
         if (aiMessage.hasToolExecutionRequests()) {
+            updates.put(AuraAgentState.MESSAGES, List.of(aiMessage));
             updates.put(AuraAgentState.GATE_DECISION, "");
             updates.put(AuraAgentState.FINAL_RESPONSE, "");
         } else {
-            String text = aiMessage.text() != null ? aiMessage.text() : "";
+            String text = aiMessage.text() != null && !aiMessage.text().isBlank()
+                    ? aiMessage.text()
+                    : "Completed.";
+            AiMessage normalized = text.equals(aiMessage.text()) ? aiMessage : AiMessage.from(text);
+            updates.put(AuraAgentState.MESSAGES, List.of(normalized));
             updates.put(AuraAgentState.FINAL_RESPONSE, text);
             updates.put(AuraAgentState.GATE_DECISION, "DONE");
         }

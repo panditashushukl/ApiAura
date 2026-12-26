@@ -14,6 +14,7 @@ import com.shuklaji.apiaura.api.repository.ApiEndpointRepository;
 import com.shuklaji.apiaura.common.enums.ProjectMemberRole;
 import com.shuklaji.apiaura.common.enums.UserStatus;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
+import com.shuklaji.apiaura.common.security.JwtService;
 import com.shuklaji.apiaura.environment.entity.Environment;
 import com.shuklaji.apiaura.environment.repository.EnvironmentRepository;
 import com.shuklaji.apiaura.folder.entity.Folder;
@@ -29,14 +30,23 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessageType;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.output.TokenUsage;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
 import java.util.Map;
@@ -49,8 +59,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 class AiLangGraphIntegrationTest {
@@ -78,6 +94,12 @@ class AiLangGraphIntegrationTest {
 
     @Autowired
     private ApiEndpointRepository apiEndpointRepository;
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private JwtService jwtService;
 
     @MockitoBean
     private AuraModelProvider modelProvider;
@@ -302,5 +324,100 @@ class AiLangGraphIntegrationTest {
         assertTrue(rejectedTurn.getAssistantMessage().getContent().contains("did not send"));
         assertEquals(AiActionStatus.REJECTED,
                 aiSessionService.listSessionActions(session.getId(), testUser.getId()).get(0).getStatus());
+    }
+
+    @Test
+    void allowsIdenticalConsecutiveUserPromptsInSameSessionWithoutEndingInModelTurn() {
+        when(modelProvider.chatModel()).thenReturn(Optional.empty()).thenReturn(Optional.of(mockChatModel));
+        when(mockChatModel.chat(any(ChatRequest.class))).thenAnswer(invocation -> {
+            ChatRequest req = invocation.getArgument(0);
+            List<dev.langchain4j.data.message.ChatMessage> msgs = req.messages();
+            assertFalse(msgs.isEmpty());
+            assertEquals(ChatMessageType.USER, msgs.get(msgs.size() - 1).type(),
+                    "Final message sent to Gemini must be a USER turn");
+            return ChatResponse.builder()
+                    .aiMessage(AiMessage.from("Live Gemini answer after key configured."))
+                    .tokenUsage(new TokenUsage(12, 6, 18))
+                    .build();
+        });
+
+        AiSessionResponse session = aiSessionService.createSession(
+                testProject.getId(), testUser.getId(), new CreateAiSessionRequest()
+        );
+
+        SendAiMessageRequest firstReq = new SendAiMessageRequest();
+        firstReq.setMessage("hi");
+        AiChatTurnResponse firstTurn = aiOrchestrationService.sendMessage(session.getId(), testUser.getId(), firstReq);
+        assertTrue(firstTurn.getAssistantMessage().getContent().contains("GEMINI_API_KEY"));
+
+        // Re-sending the exact same prompt "hi" after Gemini is enabled must append the new UserMessage
+        SendAiMessageRequest repeatReq = new SendAiMessageRequest();
+        repeatReq.setMessage("hi");
+        AiChatTurnResponse secondTurn = aiOrchestrationService.sendMessage(session.getId(), testUser.getId(), repeatReq);
+        assertEquals("Live Gemini answer after key configured.", secondTurn.getAssistantMessage().getContent());
+    }
+
+    @Test
+    void streamsTokensAndCompletesCleanlyWhenStreamingModelErrors() throws Exception {
+        StreamingChatModel mockStreamingModel = mock(StreamingChatModel.class);
+        when(modelProvider.streamingChatModel()).thenReturn(Optional.of(mockStreamingModel));
+
+        doAnswer(invocation -> {
+            StreamingChatResponseHandler handler = invocation.getArgument(1);
+            handler.onPartialResponse("Streamed ");
+            handler.onPartialResponse("response.");
+            handler.onCompleteResponse(ChatResponse.builder()
+                    .aiMessage(AiMessage.from("Streamed response."))
+                    .tokenUsage(new TokenUsage(8, 4, 12))
+                    .build());
+            return null;
+        }).doAnswer(invocation -> {
+            StreamingChatResponseHandler handler = invocation.getArgument(1);
+            handler.onError(new RuntimeException("{\"error\":{\"code\":400,\"message\":\"Simulated Gemini error\"}}"));
+            return null;
+        }).when(mockStreamingModel).chat(any(ChatRequest.class), any(StreamingChatResponseHandler.class));
+
+        AiSessionResponse session = aiSessionService.createSession(
+                testProject.getId(), testUser.getId(), new CreateAiSessionRequest()
+        );
+
+        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(SecurityMockMvcConfigurers.springSecurity())
+                .build();
+        Cookie authCookie = new Cookie("accessToken", jwtService.generateAccessToken(testUser.getId(), null));
+
+        MvcResult firstAsync = mockMvc.perform(post("/ai/sessions/" + session.getId() + "/messages/stream")
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"Hello stream\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        firstAsync.getAsyncResult(10_000L);
+
+        MvcResult firstCompleted = mockMvc.perform(asyncDispatch(firstAsync))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andReturn();
+        String firstBody = firstCompleted.getResponse().getContentAsString();
+        assertTrue(firstBody.contains("event:token"));
+        assertTrue(firstBody.contains("event:turn_complete"));
+        assertTrue(firstBody.contains("Streamed response."));
+
+        // Second stream simulates Gemini error: SSE must emit clean ERROR event and close cleanly without HttpMessageNotWritableException
+        MvcResult secondAsync = mockMvc.perform(post("/ai/sessions/" + session.getId() + "/messages/stream")
+                        .cookie(authCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"Hello stream\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        secondAsync.getAsyncResult(10_000L);
+
+        MvcResult secondCompleted = mockMvc.perform(asyncDispatch(secondAsync))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andReturn();
+        String secondBody = secondCompleted.getResponse().getContentAsString();
+        assertTrue(secondBody.contains("event:error"), "Actual SSE body: " + secondBody);
+        assertTrue(secondBody.contains("Simulated Gemini error"), "Actual SSE body: " + secondBody);
     }
 }

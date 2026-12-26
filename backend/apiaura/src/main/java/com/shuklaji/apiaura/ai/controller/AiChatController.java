@@ -92,7 +92,10 @@ public class AiChatController {
         );
     }
 
-    @PostMapping(value = "/sessions/{sessionId}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping(
+            value = "/sessions/{sessionId}/messages/stream",
+            produces = {MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE}
+    )
     @PreAuthorize("isAuthenticated()")
     public SseEmitter streamMessage(
             @PathVariable UUID sessionId,

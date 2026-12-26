@@ -3,6 +3,7 @@ package com.shuklaji.apiaura.ai.controller;
 import com.shuklaji.apiaura.ai.dto.response.AiChatTurnResponse;
 import com.shuklaji.apiaura.ai.dto.response.AiMessageResponse;
 import com.shuklaji.apiaura.ai.dto.response.AiSessionResponse;
+import com.shuklaji.apiaura.ai.dto.response.AiStreamEvent;
 import com.shuklaji.apiaura.ai.enums.AiMessageRole;
 import com.shuklaji.apiaura.ai.enums.AiSessionStatus;
 import com.shuklaji.apiaura.ai.service.AiOrchestrationService;
@@ -10,6 +11,7 @@ import com.shuklaji.apiaura.ai.service.AiSessionService;
 import com.shuklaji.apiaura.common.config.CorsConfig;
 import com.shuklaji.apiaura.common.config.SecurityConfig;
 import com.shuklaji.apiaura.common.enums.UserStatus;
+import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.GlobalExceptionHandler;
 import com.shuklaji.apiaura.common.security.CustomUserDetailsService;
 import com.shuklaji.apiaura.common.security.JwtAuthenticationFilter;
@@ -33,9 +35,11 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,12 +48,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringJUnitWebConfig(classes = AiChatControllerTest.TestConfig.class)
@@ -157,6 +165,60 @@ class AiChatControllerTest {
                         .content("{\"message\":\"List my APIs\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.assistantMessage.content").value("Here are your APIs"));
+    }
+
+    @Test
+    void streamsSseErrorEventsAndHandlesPreStreamExceptionsWithoutMessageConverterFailure() throws Exception {
+        UUID sessionId = UUID.randomUUID();
+        when(aiOrchestrationService.streamMessage(eq(sessionId), eq(userId), any())).thenAnswer(invocation -> {
+            SseEmitter emitter = new SseEmitter(5_000L);
+            emitter.send(SseEmitter.event()
+                    .name("error")
+                    .data(AiStreamEvent.builder().type("ERROR").error("Simulated SSE failure").build(),
+                            MediaType.APPLICATION_JSON));
+            emitter.complete();
+            return emitter;
+        });
+
+        MvcResult asyncResult = mockMvc.perform(post("/ai/sessions/" + sessionId + "/messages/stream")
+                        .cookie(new Cookie("accessToken", accessToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hello\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        MvcResult completed = mockMvc.perform(asyncDispatch(asyncResult))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andReturn();
+
+        String body = completed.getResponse().getContentAsString();
+        assertTrue(body.contains("event:error"));
+        assertTrue(body.contains("Simulated SSE failure"));
+
+        // Pre-stream validation / business errors must serialize cleanly as JSON ErrorResponse
+        when(aiOrchestrationService.streamMessage(eq(sessionId), eq(userId), any()))
+                .thenThrow(new BadRequestException("Session has pending actions awaiting approval"));
+
+        mockMvc.perform(post("/ai/sessions/" + sessionId + "/messages/stream")
+                        .cookie(new Cookie("accessToken", accessToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hello again\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Session has pending actions awaiting approval"));
+
+        // Even if an unexpected runtime error hits GlobalExceptionHandler with Accept: text/event-stream,
+        // it must not throw HttpMessageNotWritableException.
+        when(aiOrchestrationService.streamMessage(eq(sessionId), eq(userId), any()))
+                .thenThrow(new IllegalStateException("Unexpected pre-stream failure"));
+
+        mockMvc.perform(post("/ai/sessions/" + sessionId + "/messages/stream")
+                        .cookie(new Cookie("accessToken", accessToken))
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hello accept\"}"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
     }
 
     @Configuration

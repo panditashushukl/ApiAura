@@ -33,7 +33,7 @@ public class AuraAgentState extends AgentState {
     public static final String TOKEN_USAGE = "tokenUsage";
 
     public static final Map<String, Channel<?>> SCHEMA = Map.ofEntries(
-            Map.entry(MESSAGES, Channels.appender(ArrayList::new)),
+            Map.entry(MESSAGES, Channels.appenderWithDuplicate(ArrayList::new)),
             Map.entry(PROJECT_ID, Channels.base(() -> "")),
             Map.entry(USER_ID, Channels.base(() -> "")),
             Map.entry(SESSION_ID, Channels.base(() -> "")),

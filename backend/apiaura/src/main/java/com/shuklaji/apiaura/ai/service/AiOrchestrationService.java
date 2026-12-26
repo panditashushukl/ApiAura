@@ -111,6 +111,26 @@ public class AiOrchestrationService {
     public SseEmitter streamMessage(UUID sessionId, UUID userId, SendAiMessageRequest request) {
         PreparedTurn prepared = txTemplate.execute(status -> prepareUserTurn(sessionId, userId, request));
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        java.util.concurrent.atomic.AtomicBoolean emitterClosed = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicReference<org.bsc.async.AsyncGenerator.Cancellable<NodeOutput<AuraAgentState>>> activeStreamRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        emitter.onCompletion(() -> {
+            emitterClosed.set(true);
+            cancelStreamQuietly(activeStreamRef.getAndSet(null));
+        });
+        emitter.onTimeout(() -> {
+            if (emitterClosed.compareAndSet(false, true)) {
+                cancelStreamQuietly(activeStreamRef.getAndSet(null));
+                completeEmitterQuietly(emitter);
+            }
+        });
+        emitter.onError(err -> {
+            emitterClosed.set(true);
+            cancelStreamQuietly(activeStreamRef.getAndSet(null));
+            log.debug("SSE transport error for session {}: {}",
+                    sessionId, err != null ? err.getMessage() : "unknown");
+        });
 
         aiStreamExecutor.submit(() -> {
             try {
@@ -120,16 +140,24 @@ public class AiOrchestrationService {
                         prepared.userMessageDto(),
                         GraphInput.args(prepared.graphInput()),
                         buildRunnableConfig(prepared.threadId(), true),
-                        event -> sendSseEvent(emitter, event)
+                        event -> sendSseEvent(emitter, emitterClosed, event),
+                        activeStreamRef
                 );
-                emitter.complete();
+                if (emitterClosed.compareAndSet(false, true)) {
+                    completeEmitterQuietly(emitter);
+                }
             } catch (Exception ex) {
-                log.warn("AI SSE stream error for session {}: {}", sessionId, ex.getMessage());
-                sendSseEvent(emitter, AiStreamEvent.builder()
-                        .type("ERROR")
-                        .error(ex.getMessage() != null ? ex.getMessage() : "AI streaming error")
-                        .build());
-                emitter.completeWithError(ex);
+                String readableError = extractReadableErrorMessage(ex);
+                log.warn("AI SSE stream error for session {}: {}", sessionId, readableError, ex);
+                if (!emitterClosed.get()) {
+                    sendSseEvent(emitter, emitterClosed, AiStreamEvent.builder()
+                            .type("ERROR")
+                            .error(readableError)
+                            .build());
+                }
+                if (emitterClosed.compareAndSet(false, true)) {
+                    completeEmitterQuietly(emitter);
+                }
             }
         });
 
@@ -294,8 +322,38 @@ public class AiOrchestrationService {
             RunnableConfig config,
             Consumer<AiStreamEvent> eventSink
     ) {
+        return executeGraphTurn(sessionId, threadId, userMessageDto, graphInput, config, eventSink, null);
+    }
+
+    private AiChatTurnResponse executeGraphTurn(
+            UUID sessionId,
+            String threadId,
+            AiMessageResponse userMessageDto,
+            GraphInput graphInput,
+            RunnableConfig config,
+            Consumer<AiStreamEvent> eventSink,
+            java.util.concurrent.atomic.AtomicReference<org.bsc.async.AsyncGenerator.Cancellable<NodeOutput<AuraAgentState>>> activeStreamRef
+    ) {
         CompiledGraph<AuraAgentState> graph = graphFactory.getCompiledGraph();
-        AsyncGenerator<NodeOutput<AuraAgentState>> stream = graph.stream(graphInput, config);
+        org.bsc.async.AsyncGenerator.Cancellable<NodeOutput<AuraAgentState>> stream = graph.stream(graphInput, config);
+        if (activeStreamRef != null) {
+            activeStreamRef.set(stream);
+        }
+        try {
+            return consumeGraphStream(sessionId, userMessageDto, stream, eventSink);
+        } finally {
+            if (activeStreamRef != null) {
+                activeStreamRef.compareAndSet(stream, null);
+            }
+        }
+    }
+
+    private AiChatTurnResponse consumeGraphStream(
+            UUID sessionId,
+            AiMessageResponse userMessageDto,
+            AsyncGenerator<NodeOutput<AuraAgentState>> stream,
+            Consumer<AiStreamEvent> eventSink
+    ) {
 
         Instant turnStartedAt = Instant.now().minusMillis(50);
         AuraAgentState lastState = null;
@@ -509,14 +567,77 @@ public class AiOrchestrationService {
                 .build();
     }
 
-    private void sendSseEvent(SseEmitter emitter, AiStreamEvent event) {
+    private void sendSseEvent(
+            SseEmitter emitter,
+            java.util.concurrent.atomic.AtomicBoolean emitterClosed,
+            AiStreamEvent event
+    ) {
+        if (emitterClosed != null && emitterClosed.get()) {
+            return;
+        }
         try {
             emitter.send(SseEmitter.event()
                     .name(event.getType() != null ? event.getType().toLowerCase() : "message")
-                    .data(event));
-        } catch (IOException ex) {
-            log.debug("SSE client disconnected: {}", ex.getMessage());
+                    .data(event, org.springframework.http.MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException ex) {
+            if (emitterClosed != null) {
+                emitterClosed.set(true);
+            }
+            log.debug("SSE client disconnected or emitter closed: {}", ex.getMessage());
         }
+    }
+
+    private void completeEmitterQuietly(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception ex) {
+            log.debug("Ignoring SSE emitter completion cleanup failure: {}", ex.getMessage());
+        }
+    }
+
+    private void cancelStreamQuietly(org.bsc.async.AsyncGenerator.Cancellable<NodeOutput<AuraAgentState>> stream) {
+        if (stream == null) {
+            return;
+        }
+        try {
+            if (!stream.isCancelled()) {
+                stream.cancel(true);
+            }
+        } catch (Exception ex) {
+            log.debug("Ignoring LangGraph stream cancellation error: {}", ex.getMessage());
+        }
+    }
+
+    private String extractReadableErrorMessage(Throwable ex) {
+        Throwable cursor = ex;
+        while (cursor.getCause() != null && cursor.getCause() != cursor && isWrapperException(cursor)) {
+            cursor = cursor.getCause();
+        }
+        String raw = cursor.getMessage();
+        if (raw == null || raw.isBlank()) {
+            raw = ex.getMessage();
+        }
+        if (raw == null || raw.isBlank()) {
+            return "AI streaming error";
+        }
+        String trimmed = raw.trim();
+        int msgIdx = trimmed.indexOf("\"message\"");
+        if (trimmed.startsWith("{") && msgIdx >= 0) {
+            int colon = trimmed.indexOf(':', msgIdx);
+            int firstQuote = colon >= 0 ? trimmed.indexOf('"', colon + 1) : -1;
+            int secondQuote = firstQuote >= 0 ? trimmed.indexOf('"', firstQuote + 1) : -1;
+            if (secondQuote > firstQuote) {
+                return trimmed.substring(firstQuote + 1, secondQuote);
+            }
+        }
+        return trimmed;
+    }
+
+    private boolean isWrapperException(Throwable ex) {
+        return ex instanceof java.util.concurrent.CompletionException
+                || ex instanceof java.util.concurrent.ExecutionException
+                || ex instanceof org.bsc.langgraph4j.GraphRunnerException
+                || (ex.getClass() == RuntimeException.class && ex.getCause() != null);
     }
 
     private record PreparedTurn(

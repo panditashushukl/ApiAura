@@ -82,10 +82,15 @@ public class AuraGraphFactory {
 
                     .addConditionalEdges(
                             NODE_POLICY_GATE,
-                            edge_async(state -> "AWAIT_APPROVAL".equals(state.gateDecision()) ? "await" : "low"),
+                            edge_async(state -> switch (state.gateDecision()) {
+                                case "AWAIT_APPROVAL" -> "await";
+                                case "DONE" -> "done";
+                                default -> "low";
+                            }),
                             Map.of(
                                     "low", NODE_EXEC_LOW_TOOLS,
-                                    "await", NODE_AWAIT_APPROVAL
+                                    "await", NODE_AWAIT_APPROVAL,
+                                    "done", END
                             )
                     )
 
