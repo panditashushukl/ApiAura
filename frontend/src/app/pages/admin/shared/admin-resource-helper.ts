@@ -24,45 +24,69 @@ export interface DeleteTarget {
 }
 
 const RESOURCE_TITLES: Record<string, string> = {
+  organization: 'Organisation Governance',
+  organization_member: 'Organisation Members',
   user: 'User Management',
   role: 'Role & RBAC Security',
-  organization: 'Organisation Governance',
-  workspace_member: 'Workspace Members',
-  collection: 'API Collections',
-  api: 'API Requests & Endpoints',
+  permission: 'Permission Catalog',
+  project: 'Projects',
+  project_member: 'Project Members',
+  collection: 'Collections & Folders',
   environment: 'Environments & Variables',
+  api: 'API Requests & Endpoints',
+  script: 'Pre/Post Scripts',
   test_case: 'Test Cases & Assertions',
   workflow: 'Workflows & Automation',
+  monitor: 'Workflow Monitors',
+  execution_log: 'Execution History Logs',
+  audit_log: 'Activity & Change Audit Logs',
+  ai: 'AI Copilot',
   '*': 'System Superuser Wildcard',
 };
 
 const RESOURCE_DESCRIPTIONS: Record<string, string> = {
+  organization: 'Permissions to govern organization profiles, billing, and settings.',
+  organization_member: 'Permissions to add, manage, and remove organization members.',
   user: 'Permissions to view, create, edit, and manage user accounts and profiles.',
   role: 'Permissions to define roles, configure permissions, and govern RBAC policies.',
-  organization: 'Permissions to govern organization profiles, billing, and settings.',
-  workspace_member: 'Permissions to invite, manage, and remove workspace members.',
+  permission: 'Permissions to manage the global RBAC permission catalog.',
+  project: 'Permissions to create, edit, import, export, and delete projects.',
+  project_member: 'Permissions to add, update roles for, and remove project members.',
   collection: 'Permissions to organize API endpoints into collections and folders.',
-  api: 'Permissions to create, modify, execute, and delete API requests.',
   environment: 'Permissions to manage environments, global parameters, and secrets.',
+  api: 'Permissions to create, modify, execute, and delete API requests.',
+  script: 'Permissions to manage pre-request and post-response JavaScript scripts.',
   test_case: 'Permissions to build and execute automated test assertions.',
   workflow: 'Permissions to create and run chained multi-step API workflows.',
+  monitor: 'Permissions to schedule, toggle, and manage workflow monitors.',
+  execution_log: 'Permissions to view and clear HTTP execution history logs.',
+  audit_log: 'Permissions to inspect and export project activity and change audit logs.',
+  ai: 'Permissions to manage AI Copilot sessions and confirm or reject proposed actions.',
   '*': 'Full sovereign bypass across all platform resources and operations.',
 };
 
 const RESOURCE_ORDER = [
   'organization',
+  'organization_member',
   'user',
   'role',
-  'workspace_member',
+  'permission',
+  'project',
+  'project_member',
   'collection',
-  'api',
   'environment',
-  'workflow',
+  'api',
+  'script',
   'test_case',
+  'workflow',
+  'monitor',
+  'execution_log',
+  'audit_log',
+  'ai',
   '*',
 ];
 
-const ACTION_ORDER = ['read', 'create', 'update', 'delete', '*'];
+const ACTION_ORDER = ['read', 'create', 'update', 'delete', 'execute', 'assign', 'import', 'export', '*'];
 
 export function formatResourceTitle(resource: string): string {
   if (!resource) return '';

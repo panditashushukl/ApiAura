@@ -83,6 +83,10 @@ class SuperAdminBootstrapPostgresIntegrationTest {
         assertThat(roleRepository.findByCodeAndOrganizationIsNull("SUPER_ADMIN")).isPresent();
         assertThat(roleRepository.findByCodeAndOrganizationIsNull("ADMIN")).isPresent();
         assertThat(roleRepository.findByCodeAndOrganizationIsNull("GUEST")).isPresent();
+        assertThat(permissionRepository.findByCode("workspace_member:read")).isEmpty();
+        assertThat(permissionRepository.findByCode("project:read")).isPresent();
+        assertThat(permissionRepository.findByCode("project_member:read")).isPresent();
+        assertThat(permissionRepository.findByCode("ai:execute")).isPresent();
         assertThat(organizationRepository.findBySlugIgnoreCase("bootstrap-platform")).isPresent();
 
         UserPrincipal principal = customUserDetailsService.loadUserPrincipalForJwt(

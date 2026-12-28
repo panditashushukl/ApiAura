@@ -1,0 +1,653 @@
+<div class="min-h-full bg-app text-main overflow-x-clip">
+  <!-- In-page sticky section navigation -->
+  <nav
+    aria-label="Landing page sections"
+    class="sticky top-0 z-10 border-b border-subtle bg-surface/85 backdrop-blur-md"
+  >
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+        <button
+          type="button"
+          (click)="scrollToSection('features')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold text-secondary hover:text-bhagwa hover:bg-bhagwa-500/10 whitespace-nowrap transition-colors cursor-pointer"
+        >
+          Features
+        </button>
+        <button
+          type="button"
+          (click)="scrollToSection('preview')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold text-secondary hover:text-bhagwa hover:bg-bhagwa-500/10 whitespace-nowrap transition-colors cursor-pointer"
+        >
+          Live Preview
+        </button>
+        <button
+          type="button"
+          (click)="scrollToSection('use-cases')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold text-secondary hover:text-bhagwa hover:bg-bhagwa-500/10 whitespace-nowrap transition-colors cursor-pointer"
+        >
+          Use Cases
+        </button>
+        <button
+          type="button"
+          (click)="scrollToSection('how-it-works')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold text-secondary hover:text-bhagwa hover:bg-bhagwa-500/10 whitespace-nowrap transition-colors cursor-pointer"
+        >
+          How It Works
+        </button>
+        <button
+          type="button"
+          (click)="scrollToSection('safety')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold text-secondary hover:text-bhagwa hover:bg-bhagwa-500/10 whitespace-nowrap transition-colors cursor-pointer"
+        >
+          Safety &amp; Fit
+        </button>
+      </div>
+
+      @if (authService.isAuthenticated()) {
+        <a
+          routerLink="/workspace"
+          class="text-xs font-bold text-bhagwa hover:underline whitespace-nowrap shrink-0"
+        >
+          Go to Workbench →
+        </a>
+      } @else {
+        <button
+          type="button"
+          (click)="openSignup()"
+          class="text-xs font-bold text-bhagwa hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Get Started →
+        </button>
+      }
+    </div>
+  </nav>
+
+  <!-- Hero Section -->
+  <section class="relative hero-aura-bg border-b border-subtle">
+    <div class="hero-dot-grid absolute inset-0 pointer-events-none"></div>
+    <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 sm:pt-20 pb-16 sm:pb-24">
+      <div class="max-w-4xl mx-auto text-center space-y-6">
+        <div
+          class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa text-xs font-bold tracking-wide"
+        >
+          <span aria-hidden="true">✦</span>
+          <span>API Development, Testing, Automation &amp; Team Governance</span>
+        </div>
+
+        <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-main leading-[1.1]">
+          Build, Test, Chain &amp; Control Your APIs in
+          <span class="hero-gradient-text">One Aura.</span>
+        </h1>
+
+        <p class="text-base sm:text-lg text-secondary max-w-2xl mx-auto leading-relaxed">
+          ApiAura gives developers a single workspace to fire requests, swap environments, script
+          pre- and post-request logic, run test suites, chain multi-step workflows, collaborate
+          with an approval-gated AI assistant, and keep team access clear—without juggling five
+          separate tools.
+        </p>
+
+        <!-- Primary CTAs -->
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+          @if (authService.isAuthenticated()) {
+            <a
+              routerLink="/workspace"
+              id="landing-open-workbench-btn"
+              class="btn-bhagwa px-6 py-3 rounded-xl text-sm font-semibold shadow-sm shadow-bhagwa-600/30 inline-flex items-center gap-2"
+            >
+              <span>Open Workbench</span>
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+            </a>
+            <a
+              routerLink="/projects"
+              class="px-6 py-3 rounded-xl text-sm font-semibold bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover hover:border-bhagwa-500/40 transition-all"
+            >
+              Manage Projects
+            </a>
+          } @else {
+            <button
+              type="button"
+              id="landing-get-started-btn"
+              (click)="openSignup()"
+              class="btn-bhagwa px-6 py-3 rounded-xl text-sm font-semibold shadow-sm shadow-bhagwa-600/30 inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span>Create Free Account</span>
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              id="landing-sign-in-btn"
+              (click)="openLogin()"
+              class="px-6 py-3 rounded-xl text-sm font-semibold bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover hover:border-bhagwa-500/40 transition-all cursor-pointer"
+            >
+              Sign In
+            </button>
+          }
+
+          <button
+            type="button"
+            (click)="scrollToSection('features')"
+            class="px-5 py-3 rounded-xl text-sm font-semibold text-bhagwa hover:bg-bhagwa-500/10 transition-colors cursor-pointer"
+          >
+            Explore Features ↓
+          </button>
+        </div>
+
+        <!-- Product Capability Highlights -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-8 max-w-3xl mx-auto">
+          @for (stat of platformHighlights; track stat.label) {
+            <div class="bg-surface/90 border border-app rounded-2xl px-4 py-3.5 shadow-xs">
+              <p class="text-xl sm:text-2xl font-extrabold text-bhagwa tracking-tight">{{ stat.value }}</p>
+              <p class="text-[11px] font-semibold text-muted mt-0.5">{{ stat.label }}</p>
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Interactive Product Preview -->
+      <div id="preview" class="mt-14 sm:mt-16 max-w-5xl mx-auto scroll-mt-20">
+        <div class="bg-surface border border-app rounded-3xl shadow-2xl overflow-hidden">
+          <!-- Mock Window Chrome + Tabs -->
+          <div class="px-4 sm:px-5 py-3 bg-subtle/70 border-b border-app flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-500/70"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-gold-500/70"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/70"></span>
+              <span class="ml-2 text-xs font-semibold text-muted hidden sm:inline">ApiAura Studio</span>
+            </div>
+
+            <div class="flex items-center gap-1 bg-surface p-1 rounded-xl border border-app overflow-x-auto">
+              @for (tab of previewTabs; track tab.id) {
+                <button
+                  type="button"
+                  [id]="'preview-tab-' + tab.id"
+                  (click)="activePreviewTab.set(tab.id)"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
+                  [ngClass]="
+                    activePreviewTab() === tab.id
+                      ? 'bg-bhagwa-600 text-white shadow-xs'
+                      : 'text-secondary hover:text-main hover:bg-subtle'
+                  "
+                >
+                  {{ tab.label }}
+                </button>
+              }
+            </div>
+          </div>
+
+          <!-- Preview Canvas -->
+          <div class="p-5 sm:p-7 min-h-[290px]">
+            @switch (activePreviewTab()) {
+              @case ('workbench') {
+                <div class="space-y-4">
+                  <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <span class="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-mono font-bold text-center shrink-0">
+                      POST
+                    </span>
+                    <div class="flex-1 px-3.5 py-2 rounded-xl bg-subtle border border-app text-xs font-mono text-main truncate">
+                      <span class="text-bhagwa font-semibold">{{ '{{baseUrl}}' }}</span>/api/v1/orders
+                    </div>
+                    <span class="px-4 py-2 rounded-xl bg-bhagwa-600 text-white text-xs font-semibold text-center shrink-0">
+                      Send
+                    </span>
+                  </div>
+
+                  <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+                    <div class="lg:col-span-3 rounded-2xl bg-subtle/60 border border-app p-4 font-mono text-xs space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-subtle">
+                        <span class="font-bold text-main">Response Body</span>
+                        <div class="flex items-center gap-2 text-[11px]">
+                          <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold">
+                            200 OK
+                          </span>
+                          <span class="text-muted">42 ms</span>
+                          <span class="text-muted">1.2 KB</span>
+                        </div>
+                      </div>
+                      <pre class="text-secondary leading-relaxed overflow-x-auto">&#123;
+  "orderId": "ord_94a7b2",
+  "status": "CONFIRMED",
+  "environment": "staging",
+  "items": 3
+&#125;</pre>
+                    </div>
+
+                    <div class="lg:col-span-2 rounded-2xl bg-subtle/60 border border-app p-4 space-y-2.5">
+                      <p class="text-xs font-bold text-main pb-2 border-b border-subtle">
+                        Post-Response Checks
+                      </p>
+                      <div class="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
+                        <span>✓</span>
+                        <span>Status code equals 200</span>
+                      </div>
+                      <div class="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
+                        <span>✓</span>
+                        <span>orderId captured for next call</span>
+                      </div>
+                      <div class="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
+                        <span>✓</span>
+                        <span>Scripts ran safely in isolation</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              }
+
+              @case ('ai') {
+                <div class="space-y-4 max-w-3xl mx-auto">
+                  <div class="flex justify-end">
+                    <div class="px-4 py-2.5 rounded-2xl rounded-br-sm bg-bhagwa-500/15 border border-bhagwa-500/25 text-xs text-main max-w-md">
+                      "Run the staging order creation endpoint and tell me why latency spiked."
+                    </div>
+                  </div>
+
+                  <div class="p-4 rounded-2xl bg-subtle/70 border border-app space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <span class="text-bhagwa font-bold text-sm">✦</span>
+                        <span class="text-xs font-bold text-main">Proposed Action: Run POST /api/v1/orders</span>
+                      </div>
+                      <span class="px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-bold uppercase">
+                        HIGH Risk · Waiting for Approval
+                      </span>
+                    </div>
+                    <p class="text-xs text-secondary font-mono bg-surface border border-app rounded-xl px-3 py-2">
+                      POST {{ '{{baseUrl}}' }}/api/v1/orders · Environment: Staging
+                    </p>
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <span class="text-[11px] text-muted">
+                        Read-only lookups run right away; live actions wait for your sign-off.
+                      </span>
+                      <div class="flex items-center gap-2 shrink-0">
+                        <span class="px-3 py-1.5 rounded-lg bg-surface border border-app text-xs font-semibold text-secondary">
+                          Reject
+                        </span>
+                        <span class="px-3 py-1.5 rounded-lg bg-bhagwa-600 text-white text-xs font-semibold">
+                          Confirm &amp; Run
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              }
+
+              @case ('workflows') {
+                <div class="space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-xs font-bold text-main">Pipeline: Checkout Regression Suite</p>
+                    <span class="px-2.5 py-0.5 rounded-full bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa text-[11px] font-semibold">
+                      Runs on schedule with alerts
+                    </span>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div class="p-4 rounded-2xl bg-subtle/60 border border-app space-y-2">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-bhagwa">Step 01</span>
+                        <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">✓ 200</span>
+                      </div>
+                      <p class="text-xs font-mono font-bold text-main">POST /auth/login</p>
+                      <p class="text-[11px] text-muted">Captures <span class="font-mono text-bhagwa">authToken</span> from the response</p>
+                    </div>
+
+                    <div class="p-4 rounded-2xl bg-subtle/60 border border-app space-y-2">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-bhagwa">Step 02</span>
+                        <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">✓ 201</span>
+                      </div>
+                      <p class="text-xs font-mono font-bold text-main">POST /orders</p>
+                      <p class="text-[11px] text-muted">Sends <span class="font-mono text-bhagwa">{{ '{{authToken}}' }}</span> · Captures <span class="font-mono text-bhagwa">orderId</span></p>
+                    </div>
+
+                    <div class="p-4 rounded-2xl bg-subtle/60 border border-app space-y-2">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-bhagwa">Step 03</span>
+                        <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">✓ 200</span>
+                      </div>
+                      <p class="text-xs font-mono font-bold text-main">GET /orders/{{ '{{orderId}}' }}</p>
+                      <p class="text-[11px] text-muted">Verifies status equals CONFIRMED</p>
+                    </div>
+                  </div>
+                </div>
+              }
+
+              @case ('rbac') {
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div class="p-4 rounded-2xl bg-subtle/60 border border-app space-y-3">
+                    <div class="flex items-center justify-between pb-2 border-b border-subtle">
+                      <span class="text-xs font-bold text-main">Role Access Matrix</span>
+                      <span class="px-2 py-0.5 rounded-full bg-gold-500/15 border border-gold-500/35 text-gold-600 dark:text-gold-400 text-[10px] font-bold">
+                        Custom Roles
+                      </span>
+                    </div>
+                    <div class="space-y-2 text-xs">
+                      <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface border border-app">
+                        <span class="text-main font-medium">Manage project members</span>
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">✓ Granted</span>
+                      </div>
+                      <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface border border-app">
+                        <span class="text-main font-medium">Run saved endpoints</span>
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">✓ Granted</span>
+                      </div>
+                      <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface border border-app">
+                        <span class="text-main font-medium">Export change history</span>
+                        <span class="text-bhagwa font-bold">Admin Only</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="p-4 rounded-2xl bg-subtle/60 border border-app space-y-3">
+                    <div class="flex items-center justify-between pb-2 border-b border-subtle">
+                      <span class="text-xs font-bold text-main">Change History Diff</span>
+                      <span class="text-[10px] font-semibold text-muted">Export as CSV</span>
+                    </div>
+                    <div class="p-3 rounded-xl bg-surface border border-app space-y-1.5 text-xs">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-main">Role Changed</span>
+                        <span class="px-2 py-0.5 rounded bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa text-[10px] font-bold">
+                          PROJECT_MEMBER
+                        </span>
+                      </div>
+                      <p class="text-[11px] font-mono text-muted">alice&#64;company.io · by admin&#64;company.io</p>
+                      <p class="text-[11px] font-mono text-secondary pt-1">
+                        role: <span class="text-rose-600 dark:text-rose-400 line-through">VIEWER</span>
+                        <span class="mx-1.5">→</span>
+                        <span class="text-emerald-600 dark:text-emerald-400 font-bold">EDITOR</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              }
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Core Features Bento Grid -->
+  <section id="features" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 scroll-mt-16">
+    <div class="max-w-2xl space-y-3 mb-12">
+      <p class="text-xs font-extrabold uppercase tracking-widest text-bhagwa">What You Can Do</p>
+      <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-main">
+        Everything your API workflow needs — in one place.
+      </h2>
+      <p class="text-sm sm:text-base text-secondary leading-relaxed">
+        Stop bouncing between an HTTP client, loose test scripts, manual smoke-test checklists,
+        and spreadsheet permissions. ApiAura keeps the entire loop connected.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      @for (feat of features; track feat.title) {
+        <article
+          class="bg-surface border rounded-2xl p-6 flex flex-col gap-3 transition-all hover:border-bhagwa-500/40 hover:shadow-md"
+          [ngClass]="
+            feat.highlight
+              ? 'lg:col-span-2 border-bhagwa-500/30 shadow-xs'
+              : 'border-app'
+          "
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="w-10 h-10 rounded-xl bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa flex items-center justify-center shrink-0">
+              @switch (feat.icon) {
+                @case ('terminal') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                }
+                @case ('sparkle') {
+                  <span class="text-lg font-bold" aria-hidden="true">✦</span>
+                }
+                @case ('folder') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                  </svg>
+                }
+                @case ('sliders') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                  </svg>
+                }
+                @case ('code') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                  </svg>
+                }
+                @case ('check') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                }
+                @case ('bolt') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                }
+                @case ('shield') {
+                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                  </svg>
+                }
+              }
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-subtle border border-app text-secondary">
+              {{ feat.tag }}
+            </span>
+          </div>
+          <h3 class="text-base font-bold text-main">{{ feat.title }}</h3>
+          <p class="text-xs sm:text-sm text-secondary leading-relaxed">{{ feat.description }}</p>
+        </article>
+      }
+    </div>
+  </section>
+
+  <!-- Use Cases Section -->
+  <section id="use-cases" class="border-y border-subtle bg-surface/50 py-16 sm:py-24 scroll-mt-16">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      <div class="max-w-2xl space-y-3">
+        <p class="text-xs font-extrabold uppercase tracking-widest text-bhagwa">Use Cases</p>
+        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-main">
+          Designed for how developers actually work with APIs.
+        </h2>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Selector Column -->
+        <div class="lg:col-span-4 space-y-2">
+          @for (uc of useCases; track uc.id) {
+            <button
+              type="button"
+              [id]="'use-case-btn-' + uc.id"
+              (click)="activeUseCaseId.set(uc.id)"
+              class="w-full text-left px-4 py-3.5 rounded-2xl border transition-all cursor-pointer"
+              [ngClass]="
+                activeUseCaseId() === uc.id
+                  ? 'bg-bhagwa-500/10 border-bhagwa-500/35 shadow-xs'
+                  : 'bg-surface border-app hover:border-bhagwa-500/30 hover:bg-surface-hover'
+              "
+            >
+              <p
+                class="text-sm font-bold"
+                [ngClass]="activeUseCaseId() === uc.id ? 'text-bhagwa' : 'text-main'"
+              >
+                {{ uc.role }}
+              </p>
+              <p class="text-xs text-muted mt-0.5 line-clamp-1">{{ uc.headline }}</p>
+            </button>
+          }
+        </div>
+
+        <!-- Active Use Case Card -->
+        @if (selectedUseCase(); as uc) {
+          <div class="lg:col-span-8 bg-surface border border-app rounded-3xl p-6 sm:p-8 shadow-sm space-y-5">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa text-xs font-bold">
+              {{ uc.role }}
+            </div>
+            <h3 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-main">
+              {{ uc.headline }}
+            </h3>
+            <p class="text-sm sm:text-base text-secondary leading-relaxed">{{ uc.summary }}</p>
+
+            <ul class="space-y-3 pt-1">
+              @for (item of uc.bullets; track item) {
+                <li class="flex items-start gap-2.5 text-sm text-main">
+                  <span class="mt-0.5 w-5 h-5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0">
+                    ✓
+                  </span>
+                  <span>{{ item }}</span>
+                </li>
+              }
+            </ul>
+
+            <div class="pt-3">
+              <button
+                type="button"
+                (click)="openAppRoute(uc.route)"
+                class="btn-bhagwa px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm shadow-bhagwa-600/25 inline-flex items-center gap-2 cursor-pointer"
+              >
+                <span>{{ uc.ctaLabel }}</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works -->
+  <section id="how-it-works" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 scroll-mt-16">
+    <div class="text-center max-w-2xl mx-auto space-y-3 mb-12">
+      <p class="text-xs font-extrabold uppercase tracking-widest text-bhagwa">How It Works</p>
+      <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-main">
+        From first endpoint to automated checks in three steps.
+      </h2>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      @for (step of steps; track step.num) {
+        <div class="bg-surface border border-app rounded-2xl p-6 space-y-3 shadow-xs">
+          <span class="inline-flex items-center justify-center px-2.5 py-1 rounded-lg bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa text-xs font-mono font-extrabold">
+            {{ step.num }}
+          </span>
+          <h3 class="text-lg font-bold text-main">{{ step.title }}</h3>
+          <p class="text-sm text-secondary leading-relaxed">{{ step.description }}</p>
+        </div>
+      }
+    </div>
+  </section>
+
+  <!-- Safety & Where It Fits -->
+  <section id="safety" class="border-t border-subtle bg-surface/50 py-16 sm:py-24 scroll-mt-16">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 bg-surface border border-app rounded-3xl p-6 sm:p-8 space-y-5 shadow-xs">
+        <div>
+          <p class="text-xs font-extrabold uppercase tracking-widest text-bhagwa">Safe By Default</p>
+          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-main mt-1">
+            Built so teams can move fast without risky shortcuts.
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          @for (item of safetyGuarantees; track item.title) {
+            <div class="p-4 rounded-2xl bg-subtle/60 border border-app space-y-1.5">
+              <h3 class="text-sm font-bold text-main">{{ item.title }}</h3>
+              <p class="text-xs text-secondary leading-relaxed">{{ item.description }}</p>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 bg-surface border border-app rounded-3xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-xs">
+        <div class="space-y-3">
+          <p class="text-xs font-extrabold uppercase tracking-widest text-bhagwa">Where It Shines</p>
+          <h2 class="text-2xl font-extrabold tracking-tight text-main">
+            Practical for solo devs and growing engineering orgs.
+          </h2>
+          <p class="text-sm text-secondary leading-relaxed">
+            Whether you are debugging a single local endpoint or coordinating dozens of teammates
+            across staging and production APIs, ApiAura adapts to the workflow in front of you.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          @for (scenario of developerScenarios; track scenario) {
+            <span class="px-3 py-1.5 rounded-xl bg-subtle border border-app text-xs font-semibold text-main">
+              {{ scenario }}
+            </span>
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Final CTA -->
+  <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+    <div class="cta-aura-card rounded-3xl border border-bhagwa-500/30 p-8 sm:p-12 text-center space-y-5 shadow-lg">
+      <div class="flex justify-center">
+        <app-logo size="lg"></app-logo>
+      </div>
+      <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-main max-w-2xl mx-auto">
+        Ready to run, test, and govern your APIs from one workspace?
+      </h2>
+      <p class="text-sm sm:text-base text-secondary max-w-xl mx-auto">
+        Create your account and get a ready-to-use organization, default project, and multi-tab
+        request workbench immediately.
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+        @if (authService.isAuthenticated()) {
+          <a
+            routerLink="/workspace"
+            class="btn-bhagwa px-6 py-3 rounded-xl text-sm font-semibold shadow-sm shadow-bhagwa-600/30"
+          >
+            Open Workbench →
+          </a>
+        } @else {
+          <button
+            type="button"
+            (click)="openSignup()"
+            class="btn-bhagwa px-6 py-3 rounded-xl text-sm font-semibold shadow-sm shadow-bhagwa-600/30 cursor-pointer"
+          >
+            Create Free Account
+          </button>
+          <button
+            type="button"
+            (click)="openLogin()"
+            class="px-6 py-3 rounded-xl text-sm font-semibold bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover cursor-pointer"
+          >
+            Sign In
+          </button>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="border-t border-app bg-surface">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <app-logo size="sm" [showText]="true" textSize="base"></app-logo>
+        <span class="text-xs text-muted">Build, Test, Chain &amp; Govern APIs</span>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-center gap-5 text-xs font-semibold text-secondary">
+        <button type="button" (click)="openAppRoute('/workspace')" class="hover:text-bhagwa cursor-pointer">
+          Workbench
+        </button>
+        <button type="button" (click)="openAppRoute('/projects')" class="hover:text-bhagwa cursor-pointer">
+          Projects
+        </button>
+        <button type="button" (click)="openAppRoute('/workflows')" class="hover:text-bhagwa cursor-pointer">
+          Workflows
+        </button>
+        <button type="button" (click)="openAppRoute('/ai')" class="hover:text-bhagwa cursor-pointer">
+          AI Copilot
+        </button>
+      </div>
+    </div>
+  </footer>
+</div>

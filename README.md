@@ -32,7 +32,7 @@ ApiAura is a full-stack API engineering workspace built with **Spring Boot 4 (Ja
 - **Multi-Organization Support:** Users can create organizations (automatically becoming owner and `ADMIN`), belong to multiple organizations, and switch their active organization from the top navigation bar or profile settings.
 - **Encrypted Email Invitations:** Organization admins/owners and `SUPER_ADMIN` users can invite members with specific roles via `/api/v1/organizations/{organizationId}/invitations`. Tokens are encrypted with **AES-256-GCM**, hashed with SHA-256 for indexed lookup, expire after 7 days, and support verification, acceptance, rejection, cancellation, and combined invite-acceptance + registration.
 - **Workspaces & Membership:** Supports personal and organization-scoped workspaces (`/api/v1/workspaces`) with workspace-level member management (`/api/v1/workspaces/{workspaceId}/members`).
-- **Fine-Grained RBAC:** Ships with **36 canonical permissions** (wildcard `*` plus `create`, `read`, `update`, and `delete` across 9 resources: `organization`, `collection`, `environment`, `api`, `workflow`, `user`, `role`, `workspace_member`, `test_case`), system roles (`SUPER_ADMIN`, `ADMIN`, `GUEST`), and custom role creation with per-permission granting/revocation.
+- **Fine-Grained RBAC:** Ships with **70 seeded permissions** across 17 resources (`organization`, `organization_member`, `user`, `role`, `permission`, `project`, `project_member`, `collection`, `environment`, `api`, `script`, `test_case`, `workflow`, `monitor`, `execution_log`, `audit_log`, `ai`), system roles (`SUPER_ADMIN`, `ADMIN`, `GUEST`), and custom role creation with per-permission granting/revocation.
 - **Admin Governance Console (`/admin`):** Angular Material-powered administration interface for managing users, roles, permission matrices, organizations, and invitations.
 
 ### 3. API Collections, Requests & Environments *(Backend)*
@@ -228,7 +228,7 @@ npm run build
 
 | Area | Status | Notes |
 | :--- | :--- | :--- |
-| **Backend: Auth, Users, Orgs, Invitations & RBAC** | Implemented | Full REST API, encrypted invites, 36 canonical permissions, CLI seeder |
+| **Backend: Auth, Users, Orgs, Invitations & RBAC** | Implemented | Full REST API, encrypted invites, 70 seeded permissions, CLI seeder |
 | **Backend: Collections, Requests, Environments, Execution & History** | Implemented | SSRF validator, variable interpolation, GraalJS sandbox (`OAUTH2` & query API-key execution pending) |
 | **Backend: Test Suites, Workflows & Audit Logs** | Implemented | 9 assertion types, multi-step variable chaining (workflow execution `RequestExecution` lookup needs repository injection) |
 | **Backend: Gemini AI Assistant** | Implemented (Beta) | Sessions, chat, `create_api_request` & `execute_api_request`, risk classifier (`AiPermissionService` RBAC link & confirmed-action execution pending) |

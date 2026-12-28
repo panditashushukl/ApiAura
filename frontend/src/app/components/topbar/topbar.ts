@@ -17,7 +17,7 @@ import { LogoComponent } from '../logo/logo';
 })
 export class TopbarComponent {
   private readonly elementRef = inject(ElementRef);
-  private readonly router = inject(Router);
+  private readonly router = inject(Router, { optional: true });
   private readonly themeService = inject(ThemeService);
   private readonly authModalService = inject(AuthModalService);
   readonly authService = inject(AuthService);
@@ -95,7 +95,7 @@ export class TopbarComponent {
   readonly quickCommands = computed(() => {
     const q = this.commandQuery().trim().toLowerCase();
     const items = [
-      { label: 'API Workbench', desc: 'Send HTTP requests & test endpoints', route: '/' },
+      { label: 'API Workbench', desc: 'Send HTTP requests & test endpoints', route: '/workspace' },
       { label: 'Workflows', desc: 'Custom API execution pipelines', route: '/workflows' },
       { label: 'Projects', desc: 'Manage projects, members & imports', route: '/projects' },
       { label: 'Environments', desc: 'Manage environment variables', route: '/environments' },
@@ -123,9 +123,13 @@ export class TopbarComponent {
     }
   }
 
+  goHome(): void {
+    this.router?.navigate(['/']);
+  }
+
   navigateCommand(route: string): void {
     this.commandPaletteOpen.set(false);
-    this.router.navigateByUrl(route);
+    this.router?.navigateByUrl(route);
   }
 
   @HostListener('document:click', ['$event'])

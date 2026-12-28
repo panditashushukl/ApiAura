@@ -1,0 +1,50 @@
+.hero-aura-bg {
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 50% 0%,
+      color-mix(in srgb, var(--color-bhagwa-500) 14%, transparent),
+      transparent 70%
+    ),
+    var(--bg-app);
+}
+
+.hero-dot-grid {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--border-app) 85%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+  mask-image: linear-gradient(to bottom, black 35%, transparent 95%);
+}
+
+.hero-gradient-text {
+  background: linear-gradient(120deg, var(--color-bhagwa-600), var(--color-gold-500));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:host-context(.dark) .hero-gradient-text {
+  background: linear-gradient(120deg, var(--color-bhagwa-400), var(--color-gold-400));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.cta-aura-card {
+  background:
+    radial-gradient(
+      circle at 50% 0%,
+      color-mix(in srgb, var(--color-bhagwa-500) 16%, transparent),
+      transparent 65%
+    ),
+    var(--bg-surface);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

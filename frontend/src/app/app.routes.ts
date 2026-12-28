@@ -6,12 +6,12 @@ export const routes: Routes = [
   {
     path: '',
     loadComponent: () =>
-      import('./pages/workspace/workspace.component').then((m) => m.WorkspaceComponent),
+      import('./pages/landing/landing-page.component').then((m) => m.LandingPageComponent),
   },
   {
     path: 'workspace',
-    redirectTo: '',
-    pathMatch: 'full',
+    loadComponent: () =>
+      import('./pages/workspace/workspace.component').then((m) => m.WorkspaceComponent),
   },
   {
     path: 'projects',

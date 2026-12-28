@@ -8,10 +8,12 @@ import com.shuklaji.apiaura.common.enums.ProjectMemberRole;
 import com.shuklaji.apiaura.common.exception.BadRequestException;
 import com.shuklaji.apiaura.common.exception.ForbiddenException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
+import com.shuklaji.apiaura.common.security.SecurityUtils;
 import com.shuklaji.apiaura.organization.entity.Organization;
 import com.shuklaji.apiaura.organization.repository.OrganizationRepository;
 import com.shuklaji.apiaura.project.dto.request.AddProjectMemberRequest;
 import com.shuklaji.apiaura.project.dto.request.CreateProjectRequest;
+import com.shuklaji.apiaura.project.dto.request.UpdateProjectMemberRoleRequest;
 import com.shuklaji.apiaura.project.dto.request.UpdateProjectRequest;
 import com.shuklaji.apiaura.project.dto.response.ProjectMemberResponse;
 import com.shuklaji.apiaura.project.dto.response.ProjectResponse;
@@ -25,7 +27,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -34,6 +40,7 @@ public class ProjectServiceImpl implements ProjectService {
 
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final ProjectAccessHelper projectAccessHelper;
     private final UserRepository userRepository;
     private final OrganizationRepository organizationRepository;
     private final AuditEventPublisher auditPublisher;
@@ -41,7 +48,20 @@ public class ProjectServiceImpl implements ProjectService {
     @Override
     @Transactional(readOnly = true)
     public List<ProjectResponse> getMyProjects(UUID userId) {
-        return projectRepository.findAllByMembersUserId(userId).stream()
+        List<Project> projects;
+        if (SecurityUtils.isSuperAdmin()) {
+            projects = projectRepository.findAll();
+        } else if (SecurityUtils.isAdmin()) {
+            Map<UUID, Project> deduped = new LinkedHashMap<>();
+            SecurityUtils.getCurrentOrganizationId().ifPresent(orgId ->
+                    projectRepository.findAllByOrganizationId(orgId).forEach(p -> deduped.put(p.getId(), p))
+            );
+            projectRepository.findAllByMembersUserId(userId).forEach(p -> deduped.put(p.getId(), p));
+            projects = new ArrayList<>(deduped.values());
+        } else {
+            projects = projectRepository.findAllByMembersUserId(userId);
+        }
+        return projects.stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -49,8 +69,7 @@ public class ProjectServiceImpl implements ProjectService {
     @Override
     @Transactional(readOnly = true)
     public ProjectResponse getById(UUID projectId, UUID userId) {
-        Project project = projectRepository.findByIdAndMembersUserId(projectId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+        Project project = projectAccessHelper.requireMember(projectId, userId);
         return toResponse(project);
     }
 
@@ -120,13 +139,8 @@ public class ProjectServiceImpl implements ProjectService {
     @Override
     @Transactional
     public void delete(UUID projectId, UUID userId) {
-        ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
-
-        if (member.getRole() != ProjectMemberRole.OWNER) {
-            throw new ForbiddenException("Only project owners can delete this project");
-        }
-        Project project = member.getProject();
+        Project project = requireProjectOwnerOrAdmin(projectId, userId, "Only project owners or admins can delete this project");
+        String actorRole = resolveActorRole(projectId, userId);
         UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
         var before = AuditSnapshotMapper.fromProject(project);
         String name = project.getName();
@@ -135,14 +149,14 @@ public class ProjectServiceImpl implements ProjectService {
 
         auditPublisher.publishChange(
                 orgId, projectId, AuditEntityType.PROJECT, projectId, name,
-                AuditAction.DELETED, userId, ProjectMemberRole.OWNER.name(), before, null
+                AuditAction.DELETED, userId, actorRole, before, null
         );
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ProjectMemberResponse> getMembers(UUID projectId, UUID userId) {
-        ensureMember(projectId, userId);
+        projectAccessHelper.requireMember(projectId, userId);
         return projectMemberRepository.findAllByProjectId(projectId).stream()
                 .map(this::toMemberResponse)
                 .toList();
@@ -152,6 +166,11 @@ public class ProjectServiceImpl implements ProjectService {
     @Transactional
     public ProjectMemberResponse addMember(UUID projectId, UUID currentUserId, AddProjectMemberRequest request) {
         Project project = getOwnedOrEditableProject(projectId, currentUserId);
+        ProjectMemberRole requestedRole = request.getRole() != null ? request.getRole() : ProjectMemberRole.MEMBER;
+        boolean canManageOwners = canManageOwners(project, currentUserId);
+        if (requestedRole == ProjectMemberRole.OWNER && !canManageOwners) {
+            throw new ForbiddenException("Only project owners or admins can assign the OWNER role");
+        }
 
         User targetUser;
         if (request.getUserId() != null) {
@@ -171,13 +190,14 @@ public class ProjectServiceImpl implements ProjectService {
         ProjectMember member = new ProjectMember();
         member.setProject(project);
         member.setUser(targetUser);
-        member.setRole(request.getRole() != null ? request.getRole() : ProjectMemberRole.MEMBER);
+        member.setRole(requestedRole);
 
         ProjectMember savedMember = projectMemberRepository.save(member);
         UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
         auditPublisher.publishChange(
                 orgId, projectId, AuditEntityType.PROJECT_MEMBER, savedMember.getId(),
                 targetUser.getEmail(), AuditAction.MEMBER_ADDED, currentUserId,
+                resolveActorRole(projectId, currentUserId),
                 null, AuditSnapshotMapper.fromProjectMember(savedMember)
         );
         return toMemberResponse(savedMember);
@@ -185,49 +205,115 @@ public class ProjectServiceImpl implements ProjectService {
 
     @Override
     @Transactional
-    public void removeMember(UUID projectId, UUID currentUserId, UUID targetUserId) {
-        ProjectMember currentMember = projectMemberRepository.findByProjectIdAndUserId(projectId, currentUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
-
-        if (currentMember.getRole() != ProjectMemberRole.OWNER) {
-            throw new ForbiddenException("Only project owners can remove members");
-        }
+    public ProjectMemberResponse updateMemberRole(
+            UUID projectId,
+            UUID currentUserId,
+            UUID targetUserId,
+            UpdateProjectMemberRoleRequest request
+    ) {
+        Project project = requireProjectOwnerOrAdmin(
+                projectId,
+                currentUserId,
+                "Only project owners or admins can update member roles"
+        );
 
         ProjectMember targetMember = projectMemberRepository.findByProjectIdAndUserId(projectId, targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project member not found"));
 
-        if (targetMember.getRole() == ProjectMemberRole.OWNER && currentUserId.equals(targetUserId)) {
-            throw new BadRequestException("Owner cannot remove themselves from the project");
+        ProjectMemberRole newRole = request.getRole();
+        if (targetMember.getRole() == ProjectMemberRole.OWNER && newRole != ProjectMemberRole.OWNER) {
+            if (projectMemberRepository.countByProjectIdAndRole(projectId, ProjectMemberRole.OWNER) <= 1) {
+                throw new BadRequestException("A project must have at least one owner");
+            }
+        }
+
+        if (targetMember.getRole() == newRole) {
+            return toMemberResponse(targetMember);
+        }
+
+        var before = AuditSnapshotMapper.fromProjectMember(targetMember);
+        targetMember.setRole(newRole);
+        ProjectMember savedMember = projectMemberRepository.save(targetMember);
+
+        UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
+        auditPublisher.publishChange(
+                orgId, projectId, AuditEntityType.PROJECT_MEMBER, savedMember.getId(),
+                savedMember.getUser().getEmail(), AuditAction.ROLE_CHANGED, currentUserId,
+                resolveActorRole(projectId, currentUserId),
+                before, AuditSnapshotMapper.fromProjectMember(savedMember)
+        );
+        return toMemberResponse(savedMember);
+    }
+
+    @Override
+    @Transactional
+    public void removeMember(UUID projectId, UUID currentUserId, UUID targetUserId) {
+        Project project = requireProjectOwnerOrAdmin(
+                projectId,
+                currentUserId,
+                "Only project owners or admins can remove members"
+        );
+
+        ProjectMember targetMember = projectMemberRepository.findByProjectIdAndUserId(projectId, targetUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project member not found"));
+
+        if (targetMember.getRole() == ProjectMemberRole.OWNER) {
+            if (currentUserId.equals(targetUserId)) {
+                throw new BadRequestException("Owner cannot remove themselves from the project");
+            }
+            if (projectMemberRepository.countByProjectIdAndRole(projectId, ProjectMemberRole.OWNER) <= 1) {
+                throw new BadRequestException("Cannot remove the last owner from the project");
+            }
         }
 
         var before = AuditSnapshotMapper.fromProjectMember(targetMember);
         String email = targetMember.getUser().getEmail();
         UUID memberId = targetMember.getId();
-        Project project = currentMember.getProject();
         UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
 
         projectMemberRepository.delete(targetMember);
 
         auditPublisher.publishChange(
                 orgId, projectId, AuditEntityType.PROJECT_MEMBER, memberId,
-                email, AuditAction.MEMBER_REMOVED, currentUserId, before, null
+                email, AuditAction.MEMBER_REMOVED, currentUserId,
+                resolveActorRole(projectId, currentUserId), before, null
         );
     }
 
-    private void ensureMember(UUID projectId, UUID userId) {
-        if (!projectMemberRepository.existsByProjectIdAndUserId(projectId, userId)) {
-            throw new ResourceNotFoundException("Project not found");
+    private Project requireProjectOwnerOrAdmin(UUID projectId, UUID userId, String forbiddenMessage) {
+        Optional<ProjectMember> member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
+        if (member.isPresent()) {
+            Project project = member.get().getProject();
+            if (member.get().getRole() == ProjectMemberRole.OWNER || projectAccessHelper.isOrgAdminOrSuperAdmin(project)) {
+                return project;
+            }
+            throw new ForbiddenException(forbiddenMessage);
         }
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+        if (projectAccessHelper.isOrgAdminOrSuperAdmin(project)) {
+            return project;
+        }
+        throw new ResourceNotFoundException("Project not found");
+    }
+
+    private boolean canManageOwners(Project project, UUID userId) {
+        if (projectAccessHelper.isOrgAdminOrSuperAdmin(project)) {
+            return true;
+        }
+        return projectMemberRepository.findByProjectIdAndUserId(project.getId(), userId)
+                .map(m -> m.getRole() == ProjectMemberRole.OWNER)
+                .orElse(false);
+    }
+
+    private String resolveActorRole(UUID projectId, UUID userId) {
+        return projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
+                .map(m -> m.getRole().name())
+                .orElseGet(() -> SecurityUtils.isSuperAdmin() ? "SUPER_ADMIN" : "ADMIN");
     }
 
     private Project getOwnedOrEditableProject(UUID projectId, UUID userId) {
-        ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
-
-        if (member.getRole() == ProjectMemberRole.VIEWER) {
-            throw new ForbiddenException("Viewers cannot modify this project");
-        }
-        return member.getProject();
+        return projectAccessHelper.requireEditor(projectId, userId);
     }
 
     private ProjectResponse toResponse(Project project) {

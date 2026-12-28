@@ -1081,4 +1081,44 @@ describe('AdminComponent', () => {
     comp.confirmDelete('permission', 'p-wildcard', 'All Permissions (*)');
     expect(comp.showDeleteModal()).toBe(false);
   });
+
+  it('should format project-aligned permission resources and order actions predictably', () => {
+    const fixture = TestBed.createComponent(AdminComponent);
+    fixture.detectChanges();
+
+    const comp = fixture.componentInstance;
+    const samplePerms: AdminPermission[] = [
+      { id: '1', name: 'Execute API', code: 'api:execute', resource: 'api', action: 'execute' },
+      { id: '2', name: 'Read API', code: 'api:read', resource: 'api', action: 'read' },
+      { id: '3', name: 'Read Project', code: 'project:read', resource: 'project', action: 'read' },
+      { id: '4', name: 'Read Project Member', code: 'project_member:read', resource: 'project_member', action: 'read' },
+      { id: '5', name: 'Read AI Session', code: 'ai:read', resource: 'ai', action: 'read' },
+      { id: '6', name: 'Read Script', code: 'script:read', resource: 'script', action: 'read' },
+      { id: '7', name: 'Read Monitor', code: 'monitor:read', resource: 'monitor', action: 'read' },
+      { id: '8', name: 'Read Execution Log', code: 'execution_log:read', resource: 'execution_log', action: 'read' },
+      { id: '9', name: 'Export Audit Log', code: 'audit_log:export', resource: 'audit_log', action: 'export' },
+    ];
+
+    comp.permissions.set(samplePerms);
+    comp.selectedRole.set(mockRoles[0]);
+    comp.selectedRolePermissions.set([]);
+
+    const groups = comp.permissionGroups();
+    expect(groups.map((g) => g.resource)).toEqual([
+      'project',
+      'project_member',
+      'api',
+      'script',
+      'monitor',
+      'execution_log',
+      'audit_log',
+      'ai',
+    ]);
+    expect(groups.find((g) => g.resource === 'project_member')?.displayName).toBe('Project Members');
+    expect(groups.find((g) => g.resource === 'api')?.permissions.map((p) => p.action)).toEqual([
+      'read',
+      'execute',
+    ]);
+    expect(groups.some((g) => g.resource === 'workspace_member')).toBe(false);
+  });
 });

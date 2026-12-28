@@ -4,8 +4,10 @@
 
   <!-- Body layout containing Sidebar and Main Content Area -->
   <div class="flex flex-1 overflow-hidden">
-    <!-- Sidebar with nothing (skeleton) -->
-    <app-sidebar></app-sidebar>
+    <!-- Sidebar rendered only for authenticated users -->
+    @if (authService.isAuthenticated()) {
+      <app-sidebar></app-sidebar>
+    }
 
     <!-- Main Content Area Skeleton -->
     <main class="flex-1 bg-app overflow-y-auto">

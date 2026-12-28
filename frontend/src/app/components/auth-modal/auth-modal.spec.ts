@@ -1,9 +1,14 @@
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { AuthModalComponent } from './auth-modal';
 import { AuthModalService } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
+
+@Component({ standalone: true, template: '' })
+class DummyWorkspaceComponent {}
 
 describe('AuthModalComponent', () => {
   let component: AuthModalComponent;
@@ -15,7 +20,11 @@ describe('AuthModalComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [AuthModalComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: 'workspace', component: DummyWorkspaceComponent }]),
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AuthModalComponent);

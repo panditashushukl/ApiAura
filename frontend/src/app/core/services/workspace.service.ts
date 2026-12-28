@@ -99,6 +99,20 @@ export class WorkspaceService {
       .pipe(map((res) => res.data));
   }
 
+  updateProjectMemberRole(
+    projectId: string,
+    userId: string,
+    role: ProjectMemberRole,
+  ): Observable<ProjectMemberDto> {
+    return this.http
+      .patch<ApiResponse<ProjectMemberDto>>(
+        `${this.baseUrl}/projects/${projectId}/members/${userId}`,
+        { role },
+        { withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
   removeProjectMember(projectId: string, userId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/projects/${projectId}/members/${userId}`, {

@@ -1,5 +1,6 @@
 package com.shuklaji.apiaura.project.repository;
 
+import com.shuklaji.apiaura.common.enums.ProjectMemberRole;
 import com.shuklaji.apiaura.project.entity.ProjectMember;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -14,4 +15,6 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UU
     Optional<ProjectMember> findByProjectIdAndUserId(UUID projectId, UUID userId);
 
     boolean existsByProjectIdAndUserId(UUID projectId, UUID userId);
+
+    long countByProjectIdAndRole(UUID projectId, ProjectMemberRole role);
 }

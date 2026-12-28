@@ -155,6 +155,26 @@ class SuperAdminBootstrapInitializerTest {
 
         initializer.seed();
 
+        ArgumentCaptor<Permission> permCaptor = ArgumentCaptor.forClass(Permission.class);
+        verify(permissionRepository, org.mockito.Mockito.atLeastOnce()).save(permCaptor.capture());
+        List<String> seededCodes = permCaptor.getAllValues().stream().map(Permission::getCode).toList();
+        assertThat(seededCodes)
+                .hasSize(70)
+                .noneMatch(code -> code.startsWith("workspace_member:"))
+                .contains(
+                        "project:create", "project:read", "project:update", "project:delete",
+                        "project:import", "project:export",
+                        "project_member:create", "project_member:read",
+                        "project_member:update", "project_member:delete",
+                        "api:execute", "test_case:execute", "workflow:execute",
+                        "script:create", "script:read", "script:update", "script:delete",
+                        "monitor:create", "monitor:read", "monitor:update", "monitor:delete",
+                        "execution_log:read", "execution_log:delete",
+                        "audit_log:read", "audit_log:export",
+                        "ai:create", "ai:read", "ai:delete", "ai:execute"
+                );
+
+        verify(permissionRepository).findByCodeIn(List.of("project:read", "collection:read", "api:read"));
         verify(userRepository, never()).save(any());
         verify(memberRoleRepository, never()).save(any());
     }

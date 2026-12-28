@@ -1,6 +1,7 @@
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { AuthModalService, AuthMode } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
 import { LogoComponent } from '../logo/logo';
@@ -14,6 +15,7 @@ import { LogoComponent } from '../logo/logo';
 export class AuthModalComponent {
   readonly authModalService = inject(AuthModalService);
   readonly authService = inject(AuthService);
+  private readonly router = inject(Router, { optional: true });
 
   readonly isOpen = this.authModalService.isOpen;
   readonly mode = this.authModalService.mode;
@@ -125,6 +127,9 @@ export class AuthModalComponent {
           next: () => {
             this.close();
             this.resetForm();
+            if (this.router && this.router.url === '/') {
+              this.router.navigate(['/workspace']);
+            }
           },
           error: () => {
             // Error message is set in authService.errorMessage
@@ -145,6 +150,9 @@ export class AuthModalComponent {
           next: () => {
             this.close();
             this.resetForm();
+            if (this.router && this.router.url === '/') {
+              this.router.navigate(['/workspace']);
+            }
           },
           error: () => {
             // Error message is set in authService.errorMessage

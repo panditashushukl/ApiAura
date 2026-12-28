@@ -4,6 +4,7 @@ import com.shuklaji.apiaura.common.response.ApiResponse;
 import com.shuklaji.apiaura.common.security.SecurityUtils;
 import com.shuklaji.apiaura.project.dto.request.AddProjectMemberRequest;
 import com.shuklaji.apiaura.project.dto.request.CreateProjectRequest;
+import com.shuklaji.apiaura.project.dto.request.UpdateProjectMemberRoleRequest;
 import com.shuklaji.apiaura.project.dto.request.UpdateProjectRequest;
 import com.shuklaji.apiaura.project.dto.response.ProjectMemberResponse;
 import com.shuklaji.apiaura.project.dto.response.ProjectResponse;
@@ -94,6 +95,24 @@ public class ProjectController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Project member added", member));
+    }
+
+    @PatchMapping("/{projectId}/members/{userId}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<ProjectMemberResponse> updateMemberRole(
+            @PathVariable UUID projectId,
+            @PathVariable UUID userId,
+            @Valid @RequestBody UpdateProjectMemberRoleRequest request
+    ) {
+        return ApiResponse.success(
+                "Project member role updated",
+                projectService.updateMemberRole(
+                        projectId,
+                        SecurityUtils.getCurrentUserId(),
+                        userId,
+                        request
+                )
+        );
     }
 
     @DeleteMapping("/{projectId}/members/{userId}")

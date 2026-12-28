@@ -87,7 +87,7 @@ public class SuperAdminBootstrapInitializer implements ApplicationRunner {
 
         grantMissingPermissions(superAdminRole, allPermissions);
         grantMissingPermissions(adminRole, allPermissions);
-        grantPermissionsByCode(guestRole, List.of("api:read", "collection:read"));
+        grantPermissionsByCode(guestRole, List.of("project:read", "collection:read", "api:read"));
 
         if (!StringUtils.hasText(adminProperties.getEmail()) || !StringUtils.hasText(adminProperties.getPassword())) {
             log.warn("Super Admin auto-seeding skipped user creation: security.admin.email or password is blank");
@@ -144,30 +144,6 @@ public class SuperAdminBootstrapInitializer implements ApplicationRunner {
                 def("Update Organization Member", "organization_member:update", "organization_member", "update", "Allows updating organization member status"),
                 def("Remove Organization Member", "organization_member:delete", "organization_member", "delete", "Allows removing organization members"),
 
-                // Collections
-                def("Create Collection", "collection:create", "collection", "create", "Allows creating collections and folders"),
-                def("Read Collection", "collection:read", "collection", "read", "Allows viewing collections and folders"),
-                def("Update Collection", "collection:update", "collection", "update", "Allows modifying collections and folders"),
-                def("Delete Collection", "collection:delete", "collection", "delete", "Allows deleting collections and folders"),
-
-                // Environments
-                def("Create Environment", "environment:create", "environment", "create", "Allows creating environments and variables"),
-                def("Read Environment", "environment:read", "environment", "read", "Allows viewing environments and variables"),
-                def("Update Environment", "environment:update", "environment", "update", "Allows modifying environments and variables"),
-                def("Delete Environment", "environment:delete", "environment", "delete", "Allows deleting environments and variables"),
-
-                // APIs
-                def("Create API", "api:create", "api", "create", "Allows creating APIs and requests"),
-                def("Read API", "api:read", "api", "read", "Allows viewing APIs and requests"),
-                def("Update API", "api:update", "api", "update", "Allows modifying APIs and requests"),
-                def("Delete API", "api:delete", "api", "delete", "Allows deleting APIs and requests"),
-
-                // Workflows
-                def("Create Workflow", "workflow:create", "workflow", "create", "Allows creating automated workflows"),
-                def("Read Workflow", "workflow:read", "workflow", "read", "Allows viewing workflows and executions"),
-                def("Update Workflow", "workflow:update", "workflow", "update", "Allows modifying workflow definitions and steps"),
-                def("Delete Workflow", "workflow:delete", "workflow", "delete", "Allows deleting workflows"),
-
                 // Users
                 def("Create User", "user:create", "user", "create", "Allows creating and inviting users"),
                 def("Read User", "user:read", "user", "read", "Allows viewing users and roles"),
@@ -187,17 +163,78 @@ public class SuperAdminBootstrapInitializer implements ApplicationRunner {
                 def("Update Permission", "permission:update", "permission", "update", "Allows updating permission metadata"),
                 def("Delete Permission", "permission:delete", "permission", "delete", "Allows deleting unassigned permissions"),
 
-                // Workspace Members
-                def("Create Workspace Member", "workspace_member:create", "workspace_member", "create", "Allows adding members to workspace"),
-                def("Read Workspace Member", "workspace_member:read", "workspace_member", "read", "Allows viewing workspace members"),
-                def("Update Workspace Member", "workspace_member:update", "workspace_member", "update", "Allows modifying workspace member roles and status"),
-                def("Delete Workspace Member", "workspace_member:delete", "workspace_member", "delete", "Allows removing members from workspace"),
+                // Projects
+                def("Create Project", "project:create", "project", "create", "Allows creating projects"),
+                def("Read Project", "project:read", "project", "read", "Allows viewing project details"),
+                def("Update Project", "project:update", "project", "update", "Allows modifying project settings"),
+                def("Delete Project", "project:delete", "project", "delete", "Allows deleting projects"),
+                def("Import Project Collection", "project:import", "project", "import", "Allows importing Postman or OpenAPI definitions into a project"),
+                def("Export Project Collection", "project:export", "project", "export", "Allows exporting project collections"),
+
+                // Project Members
+                def("Add Project Member", "project_member:create", "project_member", "create", "Allows adding members to a project"),
+                def("Read Project Member", "project_member:read", "project_member", "read", "Allows viewing project members"),
+                def("Update Project Member", "project_member:update", "project_member", "update", "Allows modifying project member roles"),
+                def("Remove Project Member", "project_member:delete", "project_member", "delete", "Allows removing members from a project"),
+
+                // Collections & Folders
+                def("Create Collection", "collection:create", "collection", "create", "Allows creating collections and folders"),
+                def("Read Collection", "collection:read", "collection", "read", "Allows viewing collections and folders"),
+                def("Update Collection", "collection:update", "collection", "update", "Allows modifying collections and folders"),
+                def("Delete Collection", "collection:delete", "collection", "delete", "Allows deleting collections and folders"),
+
+                // Environments
+                def("Create Environment", "environment:create", "environment", "create", "Allows creating environments and variables"),
+                def("Read Environment", "environment:read", "environment", "read", "Allows viewing environments and variables"),
+                def("Update Environment", "environment:update", "environment", "update", "Allows modifying environments and variables"),
+                def("Delete Environment", "environment:delete", "environment", "delete", "Allows deleting environments and variables"),
+
+                // APIs
+                def("Create API", "api:create", "api", "create", "Allows creating APIs and requests"),
+                def("Read API", "api:read", "api", "read", "Allows viewing APIs and requests"),
+                def("Update API", "api:update", "api", "update", "Allows modifying APIs and requests"),
+                def("Delete API", "api:delete", "api", "delete", "Allows deleting APIs and requests"),
+                def("Execute API", "api:execute", "api", "execute", "Allows executing HTTP requests and saved APIs"),
+
+                // Scripts
+                def("Create Script", "script:create", "script", "create", "Allows creating pre-request and post-response scripts"),
+                def("Read Script", "script:read", "script", "read", "Allows viewing scripts"),
+                def("Update Script", "script:update", "script", "update", "Allows modifying scripts"),
+                def("Delete Script", "script:delete", "script", "delete", "Allows deleting scripts"),
 
                 // Test Cases
                 def("Create Test Case", "test_case:create", "test_case", "create", "Allows creating test cases and assertions"),
                 def("Read Test Case", "test_case:read", "test_case", "read", "Allows viewing test cases and execution results"),
                 def("Update Test Case", "test_case:update", "test_case", "update", "Allows modifying test cases and assertions"),
-                def("Delete Test Case", "test_case:delete", "test_case", "delete", "Allows deleting test cases and assertions")
+                def("Delete Test Case", "test_case:delete", "test_case", "delete", "Allows deleting test cases and assertions"),
+                def("Execute Test Case", "test_case:execute", "test_case", "execute", "Allows running automated test suites"),
+
+                // Workflows
+                def("Create Workflow", "workflow:create", "workflow", "create", "Allows creating automated workflows"),
+                def("Read Workflow", "workflow:read", "workflow", "read", "Allows viewing workflows and steps"),
+                def("Update Workflow", "workflow:update", "workflow", "update", "Allows modifying workflow definitions and steps"),
+                def("Delete Workflow", "workflow:delete", "workflow", "delete", "Allows deleting workflows"),
+                def("Execute Workflow", "workflow:execute", "workflow", "execute", "Allows executing multi-step API workflows"),
+
+                // Workflow Monitors
+                def("Create Monitor", "monitor:create", "monitor", "create", "Allows creating scheduled workflow monitors"),
+                def("Read Monitor", "monitor:read", "monitor", "read", "Allows viewing scheduled workflow monitors"),
+                def("Update Monitor", "monitor:update", "monitor", "update", "Allows enabling, disabling, or updating monitors"),
+                def("Delete Monitor", "monitor:delete", "monitor", "delete", "Allows deleting scheduled workflow monitors"),
+
+                // Execution Logs
+                def("Read Execution Log", "execution_log:read", "execution_log", "read", "Allows viewing HTTP execution history logs"),
+                def("Delete Execution Log", "execution_log:delete", "execution_log", "delete", "Allows clearing project execution history logs"),
+
+                // Audit Logs
+                def("Read Audit Log", "audit_log:read", "audit_log", "read", "Allows viewing project activity and change audit logs"),
+                def("Export Audit Log", "audit_log:export", "audit_log", "export", "Allows exporting audit logs as CSV"),
+
+                // AI Copilot
+                def("Create AI Session", "ai:create", "ai", "create", "Allows creating AI sessions and sending prompts"),
+                def("Read AI Session", "ai:read", "ai", "read", "Allows viewing AI sessions and proposed actions"),
+                def("Delete AI Session", "ai:delete", "ai", "delete", "Allows archiving AI sessions"),
+                def("Execute AI Action", "ai:execute", "ai", "execute", "Allows confirming or rejecting pending AI tool actions")
         );
 
         return definitions.stream()

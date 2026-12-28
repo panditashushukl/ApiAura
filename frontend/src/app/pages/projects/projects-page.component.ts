@@ -1,36 +1,27 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
 import {
   ProjectDto,
   ProjectMemberDto,
   ProjectMemberRole,
 } from '../../core/models/workspace.models';
+import { AdminService } from '../../core/services/admin.service';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
+import {
+  ProjectCandidateUser,
+  ProjectDetailsPaneComponent,
+} from './project-details-pane.component';
 
 @Component({
   selector: 'app-projects-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ProjectDetailsPaneComponent],
   template: `
     <div class="p-6 max-w-6xl mx-auto space-y-6">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 class="text-xl font-bold text-main">Projects</h1>
-          <p class="text-xs text-secondary mt-0.5">
-            Manage API workspace projects, team members, and Postman / OpenAPI imports.
-          </p>
-        </div>
-        <button
-          type="button"
-          (click)="openCreate()"
-          class="px-4 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all cursor-pointer"
-        >
-          + New Project
-        </button>
-      </div>
-
       @if (statusMessage() || errorMessage()) {
         <div
           class="px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between"
@@ -47,94 +38,155 @@ import { WorkspaceService } from '../../core/services/workspace.service';
         </div>
       }
 
-      @if (projects().length === 0) {
-        <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
-          No projects found. Click <strong class="text-main">+ New Project</strong> to create one.
-        </div>
+      @if (selectedProject(); as detailProject) {
+        <app-project-details-pane
+          [project]="detailProject"
+          [isActive]="workspaceService.activeProjectId() === detailProject.id"
+          [currentAccessLabel]="accessBadge(detailProject.id)"
+          [members]="members()"
+          [candidateUsers]="candidateUsers()"
+          [isAdminUser]="authService.isAdmin()"
+          [canEdit]="canEdit(detailProject.id)"
+          [canAddMembers]="canEdit(detailProject.id)"
+          [canManageMembers]="canManageMembers(detailProject.id)"
+          [currentUserId]="authService.currentUser()?.id ?? null"
+          [isLoadingMembers]="isLoadingMembers()"
+          [isLoadingCandidates]="isLoadingCandidates()"
+          [isMutatingMember]="isMutatingMember()"
+          [environmentCount]="detailEnvCount()"
+          [folderCount]="detailFolderCount()"
+          [workflowCount]="detailWorkflowCount()"
+          (back)="closeDetails()"
+          (setActive)="workspaceService.activeProjectId.set($event.id)"
+          (openWorkbench)="openWorkbench($event)"
+          (editProject)="openEdit($event)"
+          (openImportExport)="openImportExport($event)"
+          (deleteProject)="deleteProject($event)"
+          (addMember)="handleAddMember($event)"
+          (changeMemberRole)="handleChangeMemberRole($event)"
+          (removeMember)="removeMember($event)"
+        ></app-project-details-pane>
       } @else {
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          @for (proj of projects(); track proj.id) {
-            <div
-              class="bg-surface border rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all"
-              [ngClass]="
-                workspaceService.activeProjectId() === proj.id
-                  ? 'border-bhagwa-500/50 shadow-sm'
-                  : 'border-app hover:border-bhagwa-500/30'
-              "
-            >
-              <div class="space-y-2">
-                <div class="flex items-start justify-between gap-2">
-                  <h2 class="text-sm font-bold text-main truncate">{{ proj.name }}</h2>
-                  @if (rolesByProject()[proj.id]) {
-                    <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25 shrink-0">
-                      {{ rolesByProject()[proj.id] }}
-                    </span>
-                  }
-                </div>
-                <p class="text-xs text-secondary line-clamp-2">
-                  {{ proj.description || 'No description provided.' }}
-                </p>
-                @if (proj.baseUrl) {
-                  <p class="text-[11px] font-mono text-muted truncate bg-subtle px-2 py-1 rounded-lg border border-subtle">
-                    {{ proj.baseUrl }}
-                  </p>
-                }
-              </div>
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 class="text-xl font-bold text-main">Projects</h1>
+            <p class="text-xs text-secondary mt-0.5">
+              Manage API projects, inspect details, assign team members, and handle Postman / OpenAPI imports.
+            </p>
+          </div>
+          <button
+            type="button"
+            (click)="openCreate()"
+            class="px-4 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all cursor-pointer"
+          >
+            + New Project
+          </button>
+        </div>
 
-              <div class="space-y-2 pt-2 border-t border-subtle">
-                <div class="flex items-center justify-between">
+        @if (projects().length === 0) {
+          <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
+            No projects found. Click <strong class="text-main">+ New Project</strong> to create one.
+          </div>
+        } @else {
+          <div class="flex flex-col gap-3">
+            @for (proj of projects(); track proj.id) {
+              <div
+                class="bg-surface border rounded-2xl p-4 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all"
+                [ngClass]="
+                  workspaceService.activeProjectId() === proj.id
+                    ? 'border-bhagwa-500/50 shadow-sm'
+                    : 'border-app hover:border-bhagwa-500/30'
+                "
+              >
+                <div class="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                  <div class="w-10 h-10 rounded-xl bg-bhagwa-500/10 border border-bhagwa-500/25 text-bhagwa font-bold text-sm flex items-center justify-center shrink-0">
+                    {{ proj.name.charAt(0).toUpperCase() || 'P' }}
+                  </div>
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        (click)="openDetails(proj)"
+                        class="text-sm font-bold text-main hover:text-bhagwa truncate text-left cursor-pointer transition-colors"
+                      >
+                        {{ proj.name }}
+                      </button>
+                      @if (accessBadge(proj.id); as badge) {
+                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25 shrink-0">
+                          {{ badge }}
+                        </span>
+                      }
+                    </div>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                      <p class="text-xs text-secondary truncate">
+                        {{ proj.description || 'No description provided.' }}
+                      </p>
+                      @if (proj.baseUrl) {
+                        <p class="text-[11px] font-mono text-muted truncate bg-subtle px-2 py-0.5 rounded-md border border-subtle max-w-xs">
+                          {{ proj.baseUrl }}
+                        </p>
+                      }
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2 flex-wrap lg:flex-nowrap shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-subtle">
                   <button
                     type="button"
                     (click)="workspaceService.activeProjectId.set(proj.id)"
-                    class="text-xs font-semibold cursor-pointer"
-                    [ngClass]="workspaceService.activeProjectId() === proj.id ? 'text-bhagwa' : 'text-secondary hover:text-main'"
+                    class="px-2.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-colors"
+                    [ngClass]="
+                      workspaceService.activeProjectId() === proj.id
+                        ? 'text-bhagwa bg-bhagwa-500/10 border border-bhagwa-500/25'
+                        : 'text-secondary hover:text-main bg-subtle border border-app'
+                    "
                   >
                     {{ workspaceService.activeProjectId() === proj.id ? '✓ Active' : 'Set Active' }}
                   </button>
-                  <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    (click)="openDetails(proj)"
+                    class="px-2.5 py-1.5 text-xs font-semibold bg-bhagwa-500/10 border border-bhagwa-500/25 rounded-lg text-bhagwa hover:bg-bhagwa-500/20 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    Details
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openDetails(proj, true)"
+                    class="px-2.5 py-1.5 text-xs font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    Members
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openImportExport(proj)"
+                    class="px-2.5 py-1.5 text-xs font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    Import/Export
+                  </button>
+                  @if (canEdit(proj.id)) {
                     <button
                       type="button"
-                      (click)="openMembers(proj)"
-                      class="px-2 py-1 text-[11px] font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
+                      (click)="openEdit(proj)"
+                      class="px-2.5 py-1.5 text-xs font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      Members
+                      Edit
                     </button>
+                  }
+                  @if (canManageMembers(proj.id)) {
                     <button
                       type="button"
-                      (click)="openImportExport(proj)"
-                      class="px-2 py-1 text-[11px] font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
+                      (click)="deleteProject(proj.id)"
+                      class="px-2.5 py-1.5 text-xs font-semibold bg-rose-500/10 border border-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      Import/Export
+                      Delete
                     </button>
-                  </div>
+                  }
                 </div>
-
-                @if (canEdit(proj.id) || isOwner(proj.id)) {
-                  <div class="flex items-center justify-end gap-2">
-                    @if (canEdit(proj.id)) {
-                      <button
-                        type="button"
-                        (click)="openEdit(proj)"
-                        class="px-2.5 py-1 text-xs font-semibold bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                    }
-                    @if (isOwner(proj.id)) {
-                      <button
-                        type="button"
-                        (click)="deleteProject(proj.id)"
-                        class="px-2.5 py-1 text-xs font-semibold bg-rose-500/10 border border-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer"
-                      >
-                        Delete
-                      </button>
-                    }
-                  </div>
-                }
               </div>
-            </div>
-          }
-        </div>
+            }
+          </div>
+        }
       }
 
       <!-- Create / Edit Project Modal -->
@@ -152,47 +204,6 @@ import { WorkspaceService } from '../../core/services/workspace.service';
               <button type="button" (click)="save()" class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">
                 {{ editingId() ? 'Save Changes' : 'Create' }}
               </button>
-            </div>
-          </div>
-        </div>
-      }
-
-      <!-- Project Members Modal -->
-      @if (showMembersModal() && targetProject()) {
-        <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div class="w-full max-w-lg bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
-            <div class="flex items-center justify-between">
-              <h2 class="text-base font-bold text-main">Members — {{ targetProject()!.name }}</h2>
-              <button type="button" (click)="showMembersModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
-            </div>
-
-            @if (canEdit(targetProject()!.id)) {
-              <div class="flex items-center gap-2">
-                <input type="email" [ngModel]="inviteEmail()" (ngModelChange)="inviteEmail.set($event)" placeholder="User email to add..." class="flex-1 px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main" />
-                <select [ngModel]="inviteRole()" (ngModelChange)="inviteRole.set($event)" class="px-2.5 py-2 text-xs bg-subtle border border-app rounded-xl text-main">
-                  <option value="EDITOR">EDITOR</option>
-                  <option value="MEMBER">MEMBER</option>
-                  <option value="VIEWER">VIEWER</option>
-                </select>
-                <button type="button" (click)="addMember()" class="px-3.5 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">Add</button>
-              </div>
-            }
-
-            <div class="space-y-2">
-              @for (m of members(); track m.id) {
-                <div class="flex items-center justify-between p-2.5 rounded-xl bg-subtle border border-app text-xs">
-                  <div>
-                    <p class="font-bold text-main">{{ m.userName }}</p>
-                    <p class="text-[11px] text-muted">{{ m.userEmail }}</p>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">{{ m.role }}</span>
-                    @if (isOwner(targetProject()!.id) && m.role !== 'OWNER') {
-                      <button type="button" (click)="removeMember(m.userId)" class="text-rose-600 dark:text-rose-400 cursor-pointer">Remove</button>
-                    }
-                  </div>
-                </div>
-              }
             </div>
           </div>
         </div>
@@ -245,12 +256,19 @@ import { WorkspaceService } from '../../core/services/workspace.service';
 })
 export class ProjectsPageComponent implements OnInit {
   readonly workspaceService = inject(WorkspaceService);
-  private readonly authService = inject(AuthService);
+  readonly authService = inject(AuthService);
+  private readonly adminService = inject(AdminService);
+  private readonly router = inject(Router);
 
   readonly projects = signal<ProjectDto[]>([]);
   readonly rolesByProject = signal<Record<string, ProjectMemberRole>>({});
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+
+  readonly selectedProjectId = signal<string | null>(null);
+  readonly selectedProject = computed(
+    () => this.projects().find((p) => p.id === this.selectedProjectId()) ?? null,
+  );
 
   readonly showModal = signal<boolean>(false);
   readonly editingId = signal<string | null>(null);
@@ -259,10 +277,15 @@ export class ProjectsPageComponent implements OnInit {
   readonly formDesc = signal<string>('');
 
   readonly targetProject = signal<ProjectDto | null>(null);
-  readonly showMembersModal = signal<boolean>(false);
   readonly members = signal<ProjectMemberDto[]>([]);
-  readonly inviteEmail = signal<string>('');
-  readonly inviteRole = signal<ProjectMemberRole>('EDITOR');
+  readonly candidateUsers = signal<ProjectCandidateUser[]>([]);
+  readonly isLoadingMembers = signal<boolean>(false);
+  readonly isLoadingCandidates = signal<boolean>(false);
+  readonly isMutatingMember = signal<boolean>(false);
+
+  readonly detailEnvCount = signal<number>(0);
+  readonly detailFolderCount = signal<number>(0);
+  readonly detailWorkflowCount = signal<number>(0);
 
   readonly showImportExportModal = signal<boolean>(false);
   readonly importFormat = signal<'POSTMAN' | 'OPENAPI'>('POSTMAN');
@@ -289,6 +312,7 @@ export class ProjectsPageComponent implements OnInit {
                   this.rolesByProject.update((prev) => ({ ...prev, [p.id]: me.role }));
                 }
               },
+              error: () => {},
             });
           });
         }
@@ -297,13 +321,132 @@ export class ProjectsPageComponent implements OnInit {
     });
   }
 
-  canEdit(projectId: string): boolean {
-    const r = this.rolesByProject()[projectId];
-    return r === 'OWNER' || r === 'EDITOR' || r === 'MEMBER' || this.authService.isSuperAdmin();
+  accessBadge(projectId: string): string | null {
+    const memberRole = this.rolesByProject()[projectId];
+    if (memberRole) return memberRole;
+    if (this.authService.isSuperAdmin()) return 'SUPER_ADMIN';
+    if (this.authService.isAdmin()) return 'ADMIN';
+    return null;
   }
 
-  isOwner(projectId: string): boolean {
-    return this.rolesByProject()[projectId] === 'OWNER' || this.authService.isSuperAdmin();
+  canEdit(projectId: string): boolean {
+    const r = this.rolesByProject()[projectId];
+    return (
+      r === 'OWNER' ||
+      r === 'EDITOR' ||
+      r === 'MEMBER' ||
+      this.authService.isAdmin()
+    );
+  }
+
+  canManageMembers(projectId: string): boolean {
+    return this.rolesByProject()[projectId] === 'OWNER' || this.authService.isAdmin();
+  }
+
+  openDetails(proj: ProjectDto, scrollToMembers = false): void {
+    this.selectedProjectId.set(proj.id);
+    this.targetProject.set(proj);
+    this.members.set([]);
+    this.candidateUsers.set([]);
+    this.detailEnvCount.set(0);
+    this.detailFolderCount.set(0);
+    this.detailWorkflowCount.set(0);
+
+    this.loadProjectDetailsData(proj);
+
+    if (scrollToMembers) {
+      setTimeout(() => {
+        document.getElementById('project-members-section')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 60);
+    }
+  }
+
+  closeDetails(): void {
+    this.selectedProjectId.set(null);
+    this.members.set([]);
+    this.candidateUsers.set([]);
+  }
+
+  private loadProjectDetailsData(proj: ProjectDto): void {
+    this.isLoadingMembers.set(true);
+    this.workspaceService.getProjectMembers(proj.id).subscribe({
+      next: (list) => {
+        this.members.set(list);
+        this.isLoadingMembers.set(false);
+        const me = list.find((m) => m.userId === this.authService.currentUser()?.id);
+        if (me) {
+          this.rolesByProject.update((prev) => ({ ...prev, [proj.id]: me.role }));
+        }
+      },
+      error: (err) => {
+        this.isLoadingMembers.set(false);
+        this.errorMessage.set(err?.error?.message || 'Failed to load project members');
+      },
+    });
+
+    this.workspaceService.getEnvironments(proj.id).subscribe({
+      next: (list) => this.detailEnvCount.set(list.length),
+      error: () => this.detailEnvCount.set(0),
+    });
+    this.workspaceService.getFolders(proj.id).subscribe({
+      next: (list) => this.detailFolderCount.set(list.length),
+      error: () => this.detailFolderCount.set(0),
+    });
+    this.workspaceService.getWorkflowsByProject(proj.id).subscribe({
+      next: (list) => this.detailWorkflowCount.set(list.length),
+      error: () => this.detailWorkflowCount.set(0),
+    });
+
+    if (this.authService.isAdmin()) {
+      this.loadCandidateUsers(proj);
+    }
+  }
+
+  private loadCandidateUsers(proj: ProjectDto): void {
+    this.isLoadingCandidates.set(true);
+
+    const orgMembers$ = proj.organizationId
+      ? this.adminService.getOrganizationMembers(proj.organizationId).pipe(catchError(() => of([])))
+      : of([]);
+    const allUsers$ = this.adminService.getUsers().pipe(catchError(() => of([])));
+
+    forkJoin({ orgMembers: orgMembers$, allUsers: allUsers$ }).subscribe({
+      next: ({ orgMembers, allUsers }) => {
+        const merged = new Map<string, ProjectCandidateUser>();
+        for (const member of orgMembers) {
+          merged.set(member.userId, {
+            userId: member.userId,
+            name: member.userName,
+            email: member.userEmail,
+            source: 'Org',
+          });
+        }
+        for (const user of allUsers) {
+          if (!merged.has(user.id)) {
+            merged.set(user.id, {
+              userId: user.id,
+              name: user.name,
+              email: user.email,
+              source: proj.organizationId ? 'User' : undefined,
+            });
+          }
+        }
+        this.candidateUsers.set(Array.from(merged.values()));
+        this.isLoadingCandidates.set(false);
+      },
+      error: () => {
+        this.candidateUsers.set([]);
+        this.isLoadingCandidates.set(false);
+      },
+    });
+  }
+
+  openWorkbench(proj: ProjectDto): void {
+    this.workspaceService.activeProjectId.set(proj.id);
+    this.router.navigate(['/workspace']);
   }
 
   openCreate(): void {
@@ -338,6 +481,7 @@ export class ProjectsPageComponent implements OnInit {
             this.showModal.set(false);
             this.projects.update((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
             this.statusMessage.set('Project updated');
+            this.errorMessage.set(null);
           },
           error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to update project'),
         });
@@ -355,6 +499,7 @@ export class ProjectsPageComponent implements OnInit {
             this.rolesByProject.update((prev) => ({ ...prev, [created.id]: 'OWNER' }));
             this.workspaceService.activeProjectId.set(created.id);
             this.statusMessage.set('Project created');
+            this.errorMessage.set(null);
           },
           error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to create project'),
         });
@@ -365,50 +510,78 @@ export class ProjectsPageComponent implements OnInit {
     this.workspaceService.deleteProject(projectId).subscribe({
       next: () => {
         this.projects.update((prev) => prev.filter((p) => p.id !== projectId));
+        if (this.selectedProjectId() === projectId) {
+          this.closeDetails();
+        }
         if (this.workspaceService.activeProjectId() === projectId) {
           this.workspaceService.activeProjectId.set(this.projects()[0]?.id ?? null);
         }
         this.statusMessage.set('Project deleted');
+        this.errorMessage.set(null);
       },
       error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to delete project'),
     });
   }
 
-  openMembers(proj: ProjectDto): void {
-    this.targetProject.set(proj);
-    this.inviteEmail.set('');
-    this.showMembersModal.set(true);
-    this.workspaceService.getProjectMembers(proj.id).subscribe({
-      next: (list) => this.members.set(list),
+  handleAddMember(payload: { userId?: string; email?: string; role: ProjectMemberRole }): void {
+    const proj = this.selectedProject();
+    if (!proj) return;
+
+    this.isMutatingMember.set(true);
+    this.errorMessage.set(null);
+    this.workspaceService.addProjectMember(proj.id, payload).subscribe({
+      next: (added) => {
+        this.members.update((prev) => [...prev, added]);
+        this.isMutatingMember.set(false);
+        this.statusMessage.set(`Added ${added.userName} as ${added.role}`);
+      },
+      error: (err) => {
+        this.isMutatingMember.set(false);
+        this.errorMessage.set(err?.error?.message || 'Failed to add member');
+      },
     });
   }
 
-  addMember(): void {
-    const proj = this.targetProject();
-    const email = this.inviteEmail().trim();
-    if (!proj || !email) return;
+  handleChangeMemberRole(event: { userId: string; role: ProjectMemberRole }): void {
+    const proj = this.selectedProject();
+    if (!proj) return;
 
-    this.workspaceService
-      .addProjectMember(proj.id, { email, role: this.inviteRole() })
-      .subscribe({
-        next: (added) => {
-          this.inviteEmail.set('');
-          this.members.update((prev) => [...prev, added]);
-          this.statusMessage.set('Member added');
-        },
-        error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to add member'),
-      });
+    this.isMutatingMember.set(true);
+    this.errorMessage.set(null);
+    this.workspaceService.updateProjectMemberRole(proj.id, event.userId, event.role).subscribe({
+      next: (updated) => {
+        this.members.update((prev) =>
+          prev.map((m) => (m.userId === updated.userId ? updated : m)),
+        );
+        if (updated.userId === this.authService.currentUser()?.id) {
+          this.rolesByProject.update((prev) => ({ ...prev, [proj.id]: updated.role }));
+        }
+        this.isMutatingMember.set(false);
+        this.statusMessage.set(`Updated ${updated.userName}'s role to ${updated.role}`);
+      },
+      error: (err) => {
+        this.isMutatingMember.set(false);
+        this.errorMessage.set(err?.error?.message || 'Failed to update member role');
+      },
+    });
   }
 
   removeMember(userId: string): void {
-    const proj = this.targetProject();
+    const proj = this.selectedProject();
     if (!proj) return;
+
+    this.isMutatingMember.set(true);
+    this.errorMessage.set(null);
     this.workspaceService.removeProjectMember(proj.id, userId).subscribe({
       next: () => {
         this.members.update((prev) => prev.filter((m) => m.userId !== userId));
+        this.isMutatingMember.set(false);
         this.statusMessage.set('Member removed');
       },
-      error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to remove member'),
+      error: (err) => {
+        this.isMutatingMember.set(false);
+        this.errorMessage.set(err?.error?.message || 'Failed to remove member');
+      },
     });
   }
 
@@ -444,6 +617,12 @@ export class ProjectsPageComponent implements OnInit {
       next: (res) => {
         this.showImportExportModal.set(false);
         this.statusMessage.set(`Imported ${res.foldersCreated} folder(s) and ${res.apisCreated} API(s)`);
+        if (this.selectedProjectId() === proj.id) {
+          this.workspaceService.getFolders(proj.id).subscribe({
+            next: (list) => this.detailFolderCount.set(list.length),
+            error: () => {},
+          });
+        }
       },
       error: (err) => this.errorMessage.set(err?.error?.message || 'Import failed'),
     });
