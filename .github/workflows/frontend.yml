@@ -6,24 +6,23 @@ on:
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/frontend.yml'
+      - '.github/scripts/frontend/**'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
     name: Build & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
     defaults:
       run:
         working-directory: frontend
@@ -68,46 +67,48 @@ jobs:
     needs: build-and-test
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read  # Required to checkout deploy scripts
 
     steps:
+      - name: Checkout deploy scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts/frontend
+          persist-credentials: false
+
       - name: Download production build artifact
         uses: actions/download-artifact@v8
         with:
           name: frontend-prod-dist
           path: dist
 
-      - name: Configure AWS credentials
+      - name: Verify build output
+        run: test -f dist/index.html
+
+      - name: Configure AWS credentials (AssumeRole)
         uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: GitHubFrontendDeploy
+          mask-aws-account-id: true
 
-      - name: Upload build to S3
+      - name: Verify assumed role
+        run: aws sts get-caller-identity
+
+      - name: Sync build to S3 (zero-downtime order)
         env:
-          S3_BUCKET: ${{ secrets.S3_BUCKET }}
-        run: |
-          S3_BUCKET="$(printf '%s' "$S3_BUCKET" | tr -d '[:space:]')"
-          S3_BUCKET="${S3_BUCKET#s3://}"
-          S3_BUCKET="${S3_BUCKET%/}"
-          : "${S3_BUCKET:?S3_BUCKET secret is not set}"
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          DIST_DIR: dist
+        run: bash .github/scripts/frontend/sync-s3.sh
 
-          aws s3 sync dist/ "s3://${S3_BUCKET}" \
-            --delete \
-            --exclude "index.html" \
-            --cache-control "public,max-age=31536000,immutable"
-
-          aws s3 cp dist/index.html "s3://${S3_BUCKET}/index.html" \
-            --cache-control "no-cache,no-store,must-revalidate"
-
-      - name: Invalidate CloudFront cache
+      - name: Purge Cloudflare cache
         env:
-          DIST_ID: ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }}
-        run: |
-          if [ -n "$DIST_ID" ]; then
-            aws cloudfront create-invalidation \
-              --distribution-id "$DIST_ID" \
-              --paths "/*"
-          else
-            echo "CLOUDFRONT_DISTRIBUTION_ID not set; skipping CloudFront invalidation."
-          fi
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+        run: bash .github/scripts/frontend/invalidate-cloudflare.sh
