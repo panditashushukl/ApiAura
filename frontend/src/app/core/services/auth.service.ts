@@ -13,6 +13,7 @@ import {
   UserProfile,
 } from '../models/auth.models';
 import { CreateOrganizationPayload } from '../models/admin.models';
+import { ApiCacheService } from '../data/api-cache.service';
 
 @Injectable({
   providedIn: 'root',
@@ -21,6 +22,7 @@ export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly router = inject(Router, { optional: true });
+  private readonly apiCache = inject(ApiCacheService);
 
   // Base URL with API versioning
   private readonly baseUrl = environment.apiBaseUrl;
@@ -100,15 +102,18 @@ export class AuthService {
         map((response) => {
           if (response?.data) {
             this.currentUser.set(response.data);
+            this.apiCache.setContext(response.data.id, response.data.organizationId);
             return response.data;
           }
           this.currentUser.set(null);
           this.userOrganizations.set([]);
+          this.apiCache.setContext(null, null);
           return null;
         }),
         catchError(() => {
           this.currentUser.set(null);
           this.userOrganizations.set([]);
+          this.apiCache.setContext(null, null);
           return of(null);
         }),
         finalize(() => {
@@ -252,6 +257,8 @@ export class AuthService {
     this.userOrganizations.set([]);
     this.token.set(null);
     this.errorMessage.set(null);
+    this.apiCache.setContext(null, null);
+    this.apiCache.clearAll();
     this.cleanLegacyStorage();
     if (this.router && this.router.url.startsWith('/admin')) {
       this.router.navigate(['/']);
@@ -319,24 +326,17 @@ export class AuthService {
       )
       .pipe(
         map((res) => {
-          const updatedUser: UserProfile = res?.data || {
-            ...user,
-            organizationId: org.id,
-            organizationName: org.name,
-            organizationSlug: org.slug,
-          };
-          this.currentUser.set(updatedUser);
-          return updatedUser;
+          if (!res?.data) {
+            throw new Error('Organization switch returned an empty profile');
+          }
+          this.currentUser.set(res.data);
+          this.apiCache.setContext(res.data.id, res.data.organizationId);
+          return res.data;
         }),
-        catchError(() => {
-          const updatedUser: UserProfile = {
-            ...user,
-            organizationId: org.id,
-            organizationName: org.name,
-            organizationSlug: org.slug,
-          };
-          this.currentUser.set(updatedUser);
-          return of(updatedUser);
+        catchError((error: HttpErrorResponse) => {
+          const message = this.extractErrorMessage(error, 'Failed to switch organisation.');
+          this.errorMessage.set(message);
+          return throwError(() => new Error(message));
         }),
       );
   }
@@ -477,6 +477,7 @@ export class AuthService {
   private handleAuthSuccess(data: AuthResponseData): void {
     this.currentUser.set(data.user);
     this.token.set(data.accessToken);
+    this.apiCache.setContext(data.user.id, data.user.organizationId);
     this.errorMessage.set(null);
   }
 

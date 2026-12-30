@@ -1,0 +1,177 @@
+<div class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-fade-in">
+  <!-- Standardized Contextual SubHeader -->
+  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-app">
+    <div class="flex items-start sm:items-center gap-3">
+      <div class="p-2.5 rounded-2xl bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25 shrink-0">
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+      </div>
+      <div class="space-y-0.5">
+        <nav class="flex items-center gap-1.5 text-xs text-muted font-medium">
+          <a routerLink="/ai" class="hover:text-bhagwa transition-colors">AI Copilot</a>
+          <span>/</span>
+          <span class="text-main font-bold">Usage &amp; Provider Health</span>
+        </nav>
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-main">
+            Dual-Provider LLM Telemetry
+          </h1>
+          @if (health()?.freeTierOnly) {
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+              ✓ Free-Tier Only
+            </span>
+          }
+        </div>
+        <p class="text-xs sm:text-sm text-secondary">
+          Groq + Google Gemini routing distribution, quota headroom, circuit breakers, fallbacks, and cache efficiency.
+        </p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+      <select
+        [ngModel]="windowHours()"
+        (ngModelChange)="onWindowChange($event)"
+        class="px-3 py-2 text-xs font-semibold bg-surface border border-app rounded-xl text-main"
+        aria-label="Time window"
+      >
+        <option [value]="1">Last 1 hour</option>
+        <option [value]="24">Last 24 hours</option>
+        <option [value]="168">Last 7 days</option>
+        <option [value]="720">Last 30 days</option>
+      </select>
+
+      <button
+        type="button"
+        (click)="refreshAll()"
+        class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover cursor-pointer transition-colors"
+      >
+        ↻ Refresh
+      </button>
+
+      <a routerLink="/ai" class="btn-bhagwa px-4 py-2 text-xs rounded-xl inline-flex items-center gap-1.5">
+        <span>✦ Open Copilot</span>
+      </a>
+    </div>
+  </div>
+
+  @if (overviewError()) {
+    <div class="px-4 py-3 rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-semibold">
+      ✕ {{ overviewError() }}
+    </div>
+  }
+
+  <!-- KPI Cards -->
+  @if (isLoadingOverview() && !summary()) {
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      @for (i of [1, 2, 3, 4]; track i) {
+        <div class="bg-surface border border-app rounded-2xl p-5 space-y-2">
+          <div class="skeleton-shimmer h-3 w-20 rounded"></div>
+          <div class="skeleton-shimmer h-7 w-24 rounded"></div>
+        </div>
+      }
+    </div>
+  } @else if (summary(); as s) {
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="card-elevated rounded-2xl p-4 sm:p-5 space-y-1">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-muted">Total Requests</p>
+        <p class="text-2xl font-extrabold text-main">{{ s.totalRequests }}</p>
+        <p class="text-[11px] text-secondary">
+          Groq: <strong class="text-bhagwa">{{ s.groqRequests }}</strong> · Gemini: <strong class="text-main">{{ s.geminiRequests }}</strong>
+        </p>
+      </div>
+      <div class="card-elevated rounded-2xl p-4 sm:p-5 space-y-1">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-muted">Success Rate</p>
+        <p class="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{{ s.successRate }}%</p>
+        <p class="text-[11px] text-secondary">Avg Latency: <strong>{{ s.averageLatencyMs }} ms</strong></p>
+      </div>
+      <div class="card-elevated rounded-2xl p-4 sm:p-5 space-y-1">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-muted">Tokens &amp; Cache</p>
+        <p class="text-2xl font-extrabold text-main">{{ s.totalTokens | number }}</p>
+        <p class="text-[11px] text-secondary">Cache hit rate: <strong class="text-bhagwa">{{ s.cacheHitRate }}%</strong></p>
+      </div>
+      <div class="card-elevated rounded-2xl p-4 sm:p-5 space-y-1">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-muted">Resilience Events</p>
+        <p class="text-2xl font-extrabold text-main">{{ s.fallbackCount }}</p>
+        <p class="text-[11px] text-secondary">Fallbacks · 429 limits: <strong class="text-amber-600 dark:text-amber-400">{{ s.rateLimitEvents }}</strong></p>
+      </div>
+    </div>
+
+    <!-- Provider Distribution Bar -->
+    <div class="card-elevated rounded-2xl p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <h2 class="font-bold text-main">Provider Traffic Split</h2>
+        <span class="text-muted">Free-tier: {{ s.freeTierRequests }} · Paid: {{ s.paidTierRequests }}</span>
+      </div>
+      <div class="w-full h-3 rounded-full bg-subtle overflow-hidden flex">
+        <div class="bg-bhagwa-600 h-full transition-all" [style.width.%]="groqSharePercent()" title="Groq"></div>
+        <div class="bg-gold-500 h-full transition-all" [style.width.%]="geminiSharePercent()" title="Gemini"></div>
+      </div>
+      <div class="flex flex-wrap items-center gap-4 text-xs text-secondary">
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-bhagwa-600"></span> Groq ({{ groqSharePercent() }}%)</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-gold-500"></span> Gemini ({{ geminiSharePercent() }}%)</span>
+      </div>
+    </div>
+  }
+
+  <!-- Model Health & Circuit Breakers -->
+  @if (health(); as h) {
+    <section class="space-y-3">
+      <h2 class="text-sm font-extrabold uppercase tracking-wider text-muted">Registered Models &amp; Circuit Breakers</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        @for (m of h.models; track m.provider + ':' + m.modelId) {
+          <article class="card-elevated rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
+                    {{ m.provider }}
+                  </span>
+                  <span class="text-xs font-bold text-main truncate">{{ m.modelId }}</span>
+                </div>
+                <p class="text-[11px] text-muted mt-0.5">{{ m.displayName }} · {{ m.latencyTier }} · {{ m.freeTier ? 'Free Tier' : 'Paid' }}</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0" [ngClass]="circuitBadgeClass(m.circuitState)">
+                {{ m.circuitState === 'HALF_OPEN' ? '⚠ HALF_OPEN' : m.circuitState }}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-[11px] pt-1 border-t border-subtle">
+              <div>
+                <span class="text-muted block">RPM / Today</span>
+                <strong class="text-main">{{ m.requestsLastMinute }} / {{ m.requestsToday }}</strong>
+              </div>
+              <div>
+                <span class="text-muted block">Tokens Today</span>
+                <strong class="text-main">{{ m.tokensToday | number }}</strong>
+              </div>
+              <div>
+                <span class="text-muted block">429 Hits</span>
+                <strong class="text-main">{{ m.rateLimitHits }}</strong>
+              </div>
+            </div>
+            @if (m.remainingRequestsHeader !== null && m.remainingRequestsHeader !== undefined) {
+              <p class="text-[10px] text-muted">Provider quota header remaining requests: <strong class="text-main">{{ m.remainingRequestsHeader }}</strong></p>
+            }
+          </article>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Server-Paged Events Table (Reusable Modular Data Table) -->
+  <section class="space-y-3">
+    <h2 class="text-sm font-extrabold uppercase tracking-wider text-muted">Execution Telemetry Events</h2>
+    <app-data-table
+      [config]="tableConfig"
+      [columns]="tableColumns"
+      [filters]="tableFilters"
+      [pageData]="eventsPage()"
+      [isLoading]="isLoadingEvents()"
+      [errorMessage]="eventsError()"
+      (queryChange)="onQueryChange($event)"
+      (retry)="retryEvents()"
+    />
+  </section>
+</div>

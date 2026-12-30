@@ -7,6 +7,9 @@ import com.shuklaji.apiaura.common.enums.AuditAction;
 import com.shuklaji.apiaura.common.enums.AuditEntityType;
 import com.shuklaji.apiaura.common.exception.ForbiddenException;
 import com.shuklaji.apiaura.common.exception.ResourceNotFoundException;
+import com.shuklaji.apiaura.common.query.KeysetCursorCodec;
+import com.shuklaji.apiaura.common.query.SortWhitelist;
+import com.shuklaji.apiaura.common.response.CursorPageResponse;
 import com.shuklaji.apiaura.common.response.PageResponse;
 import com.shuklaji.apiaura.common.security.SecurityUtils;
 import com.shuklaji.apiaura.project.dto.response.ProjectResponse;
@@ -83,10 +86,61 @@ public class ActivityAuditLogServiceImpl implements ActivityAuditLogService {
         );
 
         Specification<ActivityAuditLog> spec = buildSpec(
-                projectId, entityType, entityId, actorId, actorRole, action, from, to, search
+                projectId, entityType, entityId, actorId, actorRole, action, from, to, search, null
         );
         Page<ActivityAuditLog> result = auditLogRepository.findAll(spec, pageable);
         return toPageResponse(result);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CursorPageResponse<AuditLogResponse> getByProjectCursor(
+            UUID projectId,
+            UUID userId,
+            AuditEntityType entityType,
+            UUID entityId,
+            UUID actorId,
+            String actorRole,
+            AuditAction action,
+            Instant from,
+            Instant to,
+            String search,
+            String cursor,
+            int size
+    ) {
+        assertCanAuditProject(projectId, userId);
+
+        int clampedSize = SortWhitelist.clampPageSize(size, 25, MAX_PAGE_SIZE);
+        KeysetCursorCodec.CursorToken token = KeysetCursorCodec.decode(cursor);
+        Sort sort = Sort.by(
+                new Sort.Order(Sort.Direction.DESC, "createdAt"),
+                new Sort.Order(Sort.Direction.DESC, "id")
+        );
+
+        Specification<ActivityAuditLog> spec = buildSpec(
+                projectId, entityType, entityId, actorId, actorRole, action, from, to, search, token
+        );
+        List<ActivityAuditLog> rows = auditLogRepository
+                .findAll(spec, PageRequest.of(0, clampedSize + 1, sort))
+                .getContent();
+
+        boolean hasNext = rows.size() > clampedSize;
+        List<ActivityAuditLog> pageRows = hasNext ? rows.subList(0, clampedSize) : rows;
+        String nextCursor = hasNext && !pageRows.isEmpty()
+                ? KeysetCursorCodec.encode(
+                        pageRows.get(pageRows.size() - 1).getCreatedAt(),
+                        pageRows.get(pageRows.size() - 1).getId()
+                )
+                : null;
+
+        return CursorPageResponse.<AuditLogResponse>builder()
+                .content(pageRows.stream().map(this::toResponse).toList())
+                .nextCursor(nextCursor)
+                .hasNext(hasNext)
+                .size(clampedSize)
+                .sortField("createdAt")
+                .sortDirection("desc")
+                .build();
     }
 
     @Override
@@ -124,7 +178,7 @@ public class ActivityAuditLogServiceImpl implements ActivityAuditLogService {
         assertCanAuditProject(projectId, userId);
 
         Page<ActivityAuditLog> logs = auditLogRepository.findAll(
-                buildSpec(projectId, null, null, null, null, null, null, null, null),
+                buildSpec(projectId, null, null, null, null, null, null, null, null, null),
                 PageRequest.of(0, 1000, Sort.by(Sort.Direction.DESC, "createdAt"))
         );
 
@@ -180,7 +234,8 @@ public class ActivityAuditLogServiceImpl implements ActivityAuditLogService {
             AuditAction action,
             Instant from,
             Instant to,
-            String search
+            String search,
+            KeysetCursorCodec.CursorToken cursor
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -214,6 +269,14 @@ public class ActivityAuditLogServiceImpl implements ActivityAuditLogService {
                         cb.like(cb.lower(root.get("actorEmail")), pattern),
                         cb.like(cb.lower(root.get("actorName")), pattern)
                 ));
+            }
+            if (cursor != null) {
+                Predicate olderTs = cb.lessThan(root.get("createdAt"), cursor.timestamp());
+                Predicate tieBreak = cb.and(
+                        cb.equal(root.get("createdAt"), cursor.timestamp()),
+                        cb.lessThan(root.get("id"), cursor.id())
+                );
+                predicates.add(cb.or(olderTs, tieBreak));
             }
 
             return cb.and(predicates.toArray(Predicate[]::new));

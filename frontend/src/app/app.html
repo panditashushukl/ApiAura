@@ -1,16 +1,15 @@
-<div class="h-screen w-screen flex flex-col bg-app text-main overflow-hidden">
-  <!-- Topbar with brand, theme toggle, login, and signup -->
-  <app-topbar></app-topbar>
+<div class="h-screen w-full flex flex-col bg-app text-main overflow-hidden">
+  <!-- Topbar with brand, mobile menu toggle, switchers, theme toggle, login/signup or user avatar -->
+  <app-topbar class="relative z-30 shrink-0"></app-topbar>
 
-  <!-- Body layout containing Sidebar and Main Content Area -->
-  <div class="flex flex-1 overflow-hidden">
-    <!-- Sidebar rendered only for authenticated users -->
+  <!-- Body layout containing Sidebar (desktop collapsible / mobile drawer) and Main Content Area -->
+  <div class="flex flex-1 min-h-0 overflow-hidden relative">
     @if (authService.isAuthenticated()) {
       <app-sidebar></app-sidebar>
     }
 
-    <!-- Main Content Area Skeleton -->
-    <main class="flex-1 bg-app overflow-y-auto">
+    <!-- Main Content Area (no z-index so fixed z-40/z-50 overlays and modals escape above TopBar z-30) -->
+    <main class="flex-1 min-w-0 bg-app overflow-y-auto overflow-x-hidden">
       <router-outlet></router-outlet>
     </main>
   </div>

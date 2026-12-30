@@ -7,7 +7,17 @@
       </div>
       <div class="min-w-0">
         <h2 class="text-xs font-bold text-main truncate">ApiAura AI Copilot</h2>
-        <p class="text-[10px] text-muted truncate">LangGraph4j • Gemini</p>
+        <p class="text-[10px] text-muted truncate">
+          LangGraph4j •
+          @if (activeProvider()) {
+            <span class="text-bhagwa font-semibold">{{ activeProvider() }}</span>
+            @if (activeModel()) {
+              <span> · {{ activeModel() }}</span>
+            }
+          } @else {
+            Groq + Gemini Free-Tier-First
+          }
+        </p>
       </div>
     </div>
 
@@ -118,9 +128,26 @@
             }
           </div>
           @if (activeNode()) {
-            <span class="text-[10px] text-bhagwa font-semibold px-1 uppercase tracking-wider">
-              ✦ Node: {{ formatNodeLabel(activeNode()) }}
-            </span>
+            <div class="flex flex-wrap items-center gap-1.5 px-1">
+              <span class="text-[10px] text-bhagwa font-semibold uppercase tracking-wider">
+                ✦ Node: {{ formatNodeLabel(activeNode()) }}
+              </span>
+              @if (activeProvider()) {
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
+                  {{ activeProvider() }}
+                </span>
+              }
+              @if (activeCapability()) {
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-subtle text-secondary border border-app">
+                  {{ activeCapability() }}
+                </span>
+              }
+              @if (activeFallbackUsed()) {
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                  ⚠ Fallback
+                </span>
+              }
+            </div>
           }
         </div>
       }

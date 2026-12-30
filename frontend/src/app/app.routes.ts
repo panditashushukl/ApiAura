@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { adminGuard } from './core/guards/admin.guard';
 import { authGuard } from './core/guards/auth.guard';
+import { superAdminGuard } from './core/guards/super-admin.guard';
 
 export const routes: Routes = [
   {
@@ -58,6 +59,14 @@ export const routes: Routes = [
         (m) => m.AiAssistantPageComponent,
       ),
     canActivate: [authGuard],
+  },
+  {
+    path: 'ai/usage',
+    loadComponent: () =>
+      import('./pages/ai-usage/ai-usage-dashboard-page.component').then(
+        (m) => m.AiUsageDashboardPageComponent,
+      ),
+    canActivate: [superAdminGuard],
   },
   {
     path: 'activity-logs',

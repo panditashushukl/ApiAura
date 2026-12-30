@@ -30,6 +30,16 @@ spring:
     # Example: org.postgresql.Driver
     driver-class-name: org.${DB_CONNECTION}.Driver
 
+    # HikariCP connection pool tuning for concurrent high-volume workloads
+    hikari:
+      pool-name: ApiAuraHikariPool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${DB_POOL_CONN_TIMEOUT_MS:20000}
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT_MS:300000}
+      max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1200000}
+      leak-detection-threshold: ${DB_POOL_LEAK_DETECTION_MS:30000}
+
   # ==========================================================
   # JPA / HIBERNATE CONFIGURATION
   # ==========================================================
@@ -44,7 +54,19 @@ spring:
 
     # Display generated SQL queries in application logs.
     # Keep false in production to reduce log noise.
-    show-sql: ${JPA_SHOW_SQL:true}
+    show-sql: ${JPA_SHOW_SQL:false}
+
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: ${JPA_BATCH_SIZE:50}
+          fetch_size: ${JPA_FETCH_SIZE:50}
+        order_inserts: true
+        order_updates: true
+        jakarta:
+          persistence:
+            query:
+              timeout: ${DB_QUERY_TIMEOUT_MS:15000}
 
   # ==========================================================
   # FLYWAY DATABASE MIGRATIONS
@@ -155,15 +177,49 @@ security:
     max-execution-time-ms: ${SCRIPT_MAX_EXECUTION_TIME_MS:1000}
 
   # ----------------------------------------------------------
-  # AI CONFIGURATION (GOOGLE GEMINI)
+  # API RATE LIMITING
+  # ----------------------------------------------------------
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    auth-requests-per-minute: ${RATE_LIMIT_AUTH_RPM:30}
+    ai-requests-per-minute: ${RATE_LIMIT_AI_RPM:40}
+    execution-requests-per-minute: ${RATE_LIMIT_EXEC_RPM:60}
+    default-requests-per-minute: ${RATE_LIMIT_DEFAULT_RPM:240}
+
+  # ----------------------------------------------------------
+  # AI CONFIGURATION (DUAL-PROVIDER: GROQ + GOOGLE GEMINI FREE-TIER-FIRST)
   # ----------------------------------------------------------
   ai:
+    free-tier-only: ${AI_FREE_TIER_ONLY:true}
+    max-iterations: ${AI_MAX_ITERATIONS:8}
+    request-timeout-seconds: ${AI_REQUEST_TIMEOUT_SECONDS:45}
+    max-retries-per-model: ${AI_MAX_RETRIES_PER_MODEL:2}
+    circuit-breaker-failure-threshold: ${AI_CB_FAILURE_THRESHOLD:3}
+    circuit-breaker-open-seconds: ${AI_CB_OPEN_SECONDS:60}
+    cache-ttl-seconds: ${AI_CACHE_TTL_SECONDS:300}
+    cross-provider-validation-enabled: ${AI_CROSS_PROVIDER_VALIDATION:false}
+
+    groq:
+      enabled: ${GROQ_ENABLED:true}
+      api-key: ${GROQ_API_KEY:}
+      base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+      model: ${GROQ_MODEL:llama-3.3-70b-versatile}
+      fast-model: ${GROQ_FAST_MODEL:llama-3.1-8b-instant}
+      temperature: ${GROQ_TEMPERATURE:0.2}
+      max-output-tokens: ${GROQ_MAX_OUTPUT_TOKENS:4096}
+      free-tier: ${GROQ_FREE_TIER:true}
+
     gemini:
+      enabled: ${GEMINI_ENABLED:true}
       # Gemini API key.
       api-key: ${GEMINI_API_KEY:}
 
       # Gemini model identifier.
       model: ${GEMINI_MODEL:gemini-flash-latest}
+      reasoning-model: ${GEMINI_REASONING_MODEL:gemini-2.5-flash}
+      temperature: ${GEMINI_TEMPERATURE:0.2}
+      max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:4096}
+      free-tier: ${GEMINI_FREE_TIER:true}
 
   # ----------------------------------------------------------
   # CORS CONFIGURATION
@@ -230,6 +286,27 @@ app:
     # Used for links in emails, password resets, and redirects.
     url: ${FRONTEND_URL:http://localhost:4200}
 
+
+# ============================================================
+# ACTUATOR & OBSERVABILITY CONFIGURATION
+# ============================================================
+
+management:
+  health:
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${APPLICATION_NAME}
 
 # ============================================================
 # LOGGING CONFIGURATION

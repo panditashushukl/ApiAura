@@ -2,10 +2,12 @@ import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map, tap } from 'rxjs';
 import { environment } from '../../../environments/environment.development';
+import { ApiCacheService, CACHE_POLICIES } from '../data/api-cache.service';
 import { ApiResponse } from '../models/auth.models';
 import {
   ActivityAuditLogDto,
   ApiEndpointDto,
+  AsyncJobDto,
   AuditAction,
   AuditEntityType,
   AuditPageResponse,
@@ -17,6 +19,7 @@ import {
   CreateScriptPayload,
   CreateTestCasePayload,
   CreateWorkflowPayload,
+  CursorPageResponse,
   EnvironmentDto,
   ExecuteHttpPayload,
   ExecuteSavedApiPayload,
@@ -47,16 +50,30 @@ import {
 })
 export class WorkspaceService {
   private readonly http = inject(HttpClient);
+  private readonly apiCache = inject(ApiCacheService);
   private readonly baseUrl = environment.apiBaseUrl;
   readonly projects = signal<ProjectDto[]>([]);
   readonly activeProjectId = signal<string | null>(null);
 
+  clearState(): void {
+    this.projects.set([]);
+    this.activeProjectId.set(null);
+    this.apiCache.invalidateByPrefix('workspace:');
+  }
+
   // Projects
-  getMyProjects(): Observable<ProjectDto[]> {
-    return this.http
-      .get<ApiResponse<ProjectDto[]>>(`${this.baseUrl}/projects`, { withCredentials: true })
+  getMyProjects(forceRefresh = false): Observable<ProjectDto[]> {
+    return this.apiCache
+      .fetch(
+        'workspace:projects',
+        () =>
+          this.http
+            .get<ApiResponse<ProjectDto[]>>(`${this.baseUrl}/projects`, { withCredentials: true })
+            .pipe(map((res) => res.data)),
+        CACHE_POLICIES.LIST,
+        { forceRefresh },
+      )
       .pipe(
-        map((res) => res.data),
         tap((list) => {
           this.projects.set(list);
           if (list.length > 0 && (!this.activeProjectId() || !list.some((p) => p.id === this.activeProjectId()))) {
@@ -69,7 +86,14 @@ export class WorkspaceService {
   createProject(payload: CreateProjectPayload): Observable<ProjectDto> {
     return this.http
       .post<ApiResponse<ProjectDto>>(`${this.baseUrl}/projects`, payload, { withCredentials: true })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((created) => {
+          this.apiCache.invalidateByPrefix('workspace:projects');
+          this.apiCache.invalidateByPrefix('workspace:auditProjects');
+          this.projects.update((prev) => [...prev, created]);
+        }),
+      );
   }
 
   updateProject(projectId: string, payload: UpdateProjectPayload): Observable<ProjectDto> {
@@ -77,7 +101,13 @@ export class WorkspaceService {
       .patch<ApiResponse<ProjectDto>>(`${this.baseUrl}/projects/${projectId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((updated) => {
+          this.apiCache.invalidateByPrefix('workspace:projects');
+          this.projects.update((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
+        }),
+      );
   }
 
   getProjectMembers(projectId: string): Observable<ProjectMemberDto[]> {
@@ -124,16 +154,31 @@ export class WorkspaceService {
   deleteProject(projectId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/projects/${projectId}`, { withCredentials: true })
-      .pipe(map(() => undefined));
+      .pipe(
+        map(() => undefined),
+        tap(() => {
+          this.apiCache.invalidateByPrefix('workspace:');
+          this.projects.update((prev) => prev.filter((p) => p.id !== projectId));
+          if (this.activeProjectId() === projectId) {
+            this.activeProjectId.set(this.projects()[0]?.id ?? null);
+          }
+        }),
+      );
   }
 
   // Environments
-  getEnvironments(projectId: string): Observable<EnvironmentDto[]> {
-    return this.http
-      .get<ApiResponse<EnvironmentDto[]>>(`${this.baseUrl}/environments/project/${projectId}`, {
-        withCredentials: true,
-      })
-      .pipe(map((res) => res.data));
+  getEnvironments(projectId: string, forceRefresh = false): Observable<EnvironmentDto[]> {
+    return this.apiCache.fetch(
+      `workspace:envs:${projectId}`,
+      () =>
+        this.http
+          .get<ApiResponse<EnvironmentDto[]>>(`${this.baseUrl}/environments/project/${projectId}`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.LIST,
+      { forceRefresh },
+    );
   }
 
   createEnvironment(payload: CreateEnvironmentPayload): Observable<EnvironmentDto> {
@@ -141,7 +186,10 @@ export class WorkspaceService {
       .post<ApiResponse<EnvironmentDto>>(`${this.baseUrl}/environments`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix(`workspace:envs:${payload.projectId}`)),
+      );
   }
 
   updateEnvironment(environmentId: string, payload: UpdateEnvironmentPayload): Observable<EnvironmentDto> {
@@ -149,7 +197,10 @@ export class WorkspaceService {
       .patch<ApiResponse<EnvironmentDto>>(`${this.baseUrl}/environments/${environmentId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((env) => this.apiCache.invalidateByPrefix(`workspace:envs:${env.projectId}`)),
+      );
   }
 
   deleteEnvironment(environmentId: string): Observable<void> {
@@ -157,22 +208,34 @@ export class WorkspaceService {
       .delete<ApiResponse<void>>(`${this.baseUrl}/environments/${environmentId}`, {
         withCredentials: true,
       })
-      .pipe(map(() => undefined));
+      .pipe(
+        map(() => undefined),
+        tap(() => this.apiCache.invalidateByPrefix('workspace:envs:')),
+      );
   }
 
   // Folders
-  getFolders(projectId: string): Observable<FolderDto[]> {
-    return this.http
-      .get<ApiResponse<FolderDto[]>>(`${this.baseUrl}/folders/project/${projectId}`, {
-        withCredentials: true,
-      })
-      .pipe(map((res) => res.data));
+  getFolders(projectId: string, forceRefresh = false): Observable<FolderDto[]> {
+    return this.apiCache.fetch(
+      `workspace:folders:${projectId}`,
+      () =>
+        this.http
+          .get<ApiResponse<FolderDto[]>>(`${this.baseUrl}/folders/project/${projectId}`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.LIST,
+      { forceRefresh },
+    );
   }
 
   createFolder(payload: CreateFolderPayload): Observable<FolderDto> {
     return this.http
       .post<ApiResponse<FolderDto>>(`${this.baseUrl}/folders`, payload, { withCredentials: true })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix(`workspace:folders:${payload.projectId}`)),
+      );
   }
 
   updateFolder(folderId: string, payload: UpdateFolderPayload): Observable<FolderDto> {
@@ -180,28 +243,64 @@ export class WorkspaceService {
       .patch<ApiResponse<FolderDto>>(`${this.baseUrl}/folders/${folderId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((f) => this.apiCache.invalidateByPrefix(`workspace:folders:${f.projectId}`)),
+      );
   }
 
   deleteFolder(folderId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/folders/${folderId}`, { withCredentials: true })
-      .pipe(map(() => undefined));
+      .pipe(
+        map(() => undefined),
+        tap(() => {
+          this.apiCache.invalidateByPrefix('workspace:folders:');
+          this.apiCache.invalidateByPrefix('workspace:apis:');
+          this.apiCache.invalidateByPrefix('workspace:projectApis:');
+        }),
+      );
   }
 
   // APIs
-  getApisByFolder(folderId: string): Observable<ApiEndpointDto[]> {
-    return this.http
-      .get<ApiResponse<ApiEndpointDto[]>>(`${this.baseUrl}/apis/folder/${folderId}`, {
-        withCredentials: true,
-      })
-      .pipe(map((res) => res.data));
+  getApisByProject(projectId: string, forceRefresh = false): Observable<ApiEndpointDto[]> {
+    return this.apiCache.fetch(
+      `workspace:projectApis:${projectId}`,
+      () =>
+        this.http
+          .get<ApiResponse<ApiEndpointDto[]>>(`${this.baseUrl}/apis/project/${projectId}`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.OPERATIONAL,
+      { forceRefresh },
+    );
+  }
+
+  getApisByFolder(folderId: string, forceRefresh = false): Observable<ApiEndpointDto[]> {
+    return this.apiCache.fetch(
+      `workspace:apis:${folderId}`,
+      () =>
+        this.http
+          .get<ApiResponse<ApiEndpointDto[]>>(`${this.baseUrl}/apis/folder/${folderId}`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.OPERATIONAL,
+      { forceRefresh },
+    );
   }
 
   createApi(payload: CreateApiEndpointPayload): Observable<ApiEndpointDto> {
     return this.http
       .post<ApiResponse<ApiEndpointDto>>(`${this.baseUrl}/apis`, payload, { withCredentials: true })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((api) => {
+          this.apiCache.invalidateByPrefix(`workspace:apis:${payload.folderId}`);
+          this.apiCache.invalidateByPrefix(`workspace:projectApis:${api.projectId}`);
+        }),
+      );
   }
 
   updateApi(apiId: string, payload: UpdateApiEndpointPayload): Observable<ApiEndpointDto> {
@@ -209,13 +308,25 @@ export class WorkspaceService {
       .patch<ApiResponse<ApiEndpointDto>>(`${this.baseUrl}/apis/${apiId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap((api) => {
+          this.apiCache.invalidateByPrefix(`workspace:apis:${api.folderId}`);
+          this.apiCache.invalidateByPrefix(`workspace:projectApis:${api.projectId}`);
+        }),
+      );
   }
 
   deleteApi(apiId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/apis/${apiId}`, { withCredentials: true })
-      .pipe(map(() => undefined));
+      .pipe(
+        map(() => undefined),
+        tap(() => {
+          this.apiCache.invalidateByPrefix('workspace:apis:');
+          this.apiCache.invalidateByPrefix('workspace:projectApis:');
+        }),
+      );
   }
 
   // Test Cases
@@ -395,7 +506,14 @@ export class WorkspaceService {
         { format, content },
         { withCredentials: true },
       )
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => {
+          this.apiCache.invalidateByPrefix(`workspace:folders:${projectId}`);
+          this.apiCache.invalidateByPrefix('workspace:apis:');
+          this.apiCache.invalidateByPrefix(`workspace:projectApis:${projectId}`);
+        }),
+      );
   }
 
   exportCollection(projectId: string): Observable<Record<string, unknown>> {
@@ -444,9 +562,92 @@ export class WorkspaceService {
   }
 
   // Activity & Change Audit Logs (Admin / Super Admin)
-  getAuditProjects(): Observable<ProjectDto[]> {
+  getAuditProjects(forceRefresh = false): Observable<ProjectDto[]> {
+    return this.apiCache.fetch(
+      'workspace:auditProjects',
+      () =>
+        this.http
+          .get<ApiResponse<ProjectDto[]>>(`${this.baseUrl}/audit-logs/projects`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.LIST,
+      { forceRefresh },
+    );
+  }
+
+  getProjectAuditLogsCursor(
+    projectId: string,
+    filters?: {
+      entityType?: AuditEntityType | '';
+      actorRole?: string;
+      action?: AuditAction | '';
+      search?: string;
+      cursor?: string | null;
+      size?: number;
+    },
+  ): Observable<CursorPageResponse<ActivityAuditLogDto>> {
+    let params = new HttpParams();
+    if (filters?.entityType) params = params.set('entityType', filters.entityType);
+    if (filters?.actorRole) params = params.set('actorRole', filters.actorRole);
+    if (filters?.action) params = params.set('action', filters.action);
+    if (filters?.search?.trim()) params = params.set('search', filters.search.trim());
+    if (filters?.cursor) params = params.set('cursor', filters.cursor);
+    params = params.set('size', String(filters?.size ?? 25));
+
     return this.http
-      .get<ApiResponse<ProjectDto[]>>(`${this.baseUrl}/audit-logs/projects`, {
+      .get<ApiResponse<CursorPageResponse<ActivityAuditLogDto>>>(
+        `${this.baseUrl}/audit-logs/project/${projectId}/cursor`,
+        { params, withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  exportProjectAuditAsync(projectId: string, idempotencyKey?: string): Observable<AsyncJobDto> {
+    const headers: Record<string, string> = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
+    return this.http
+      .post<ApiResponse<AsyncJobDto>>(
+        `${this.baseUrl}/audit-logs/project/${projectId}/export-async`,
+        {},
+        { headers, withCredentials: true },
+      )
+      .pipe(map((res) => res.data));
+  }
+
+  getAsyncJob(jobId: string): Observable<AsyncJobDto> {
+    return this.http
+      .get<ApiResponse<AsyncJobDto>>(`${this.baseUrl}/jobs/${jobId}`, { withCredentials: true })
+      .pipe(map((res) => res.data));
+  }
+
+  downloadAsyncJob(jobId: string): Observable<string> {
+    return this.http.get(`${this.baseUrl}/jobs/${jobId}/download`, {
+      withCredentials: true,
+      responseType: 'text',
+    });
+  }
+
+  getExecutionLogsCursor(paramsObj: {
+    projectId?: string | null;
+    method?: string;
+    success?: boolean | null;
+    search?: string;
+    cursor?: string | null;
+    size?: number;
+  }): Observable<CursorPageResponse<ExecutionLogDto>> {
+    let params = new HttpParams();
+    if (paramsObj.projectId) params = params.set('projectId', paramsObj.projectId);
+    if (paramsObj.method) params = params.set('method', paramsObj.method);
+    if (paramsObj.success !== null && paramsObj.success !== undefined) {
+      params = params.set('success', String(paramsObj.success));
+    }
+    if (paramsObj.search?.trim()) params = params.set('search', paramsObj.search.trim());
+    if (paramsObj.cursor) params = params.set('cursor', paramsObj.cursor);
+    params = params.set('size', String(paramsObj.size ?? 25));
+
+    return this.http
+      .get<ApiResponse<CursorPageResponse<ExecutionLogDto>>>(`${this.baseUrl}/execution-logs/cursor`, {
+        params,
         withCredentials: true,
       })
       .pipe(map((res) => res.data));

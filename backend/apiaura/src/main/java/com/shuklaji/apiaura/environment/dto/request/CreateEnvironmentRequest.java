@@ -6,7 +6,9 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,6 +27,8 @@ public class CreateEnvironmentRequest {
     private String description;
 
     private Map<String, Object> variables = new HashMap<>();
+
+    private List<String> disabledVariables = new ArrayList<>();
 
     private Boolean isDefault = false;
 }

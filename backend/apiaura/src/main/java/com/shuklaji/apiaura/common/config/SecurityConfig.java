@@ -1,9 +1,12 @@
 package com.shuklaji.apiaura.common.config;
 
+import com.shuklaji.apiaura.common.security.ApiRateLimitFilter;
 import com.shuklaji.apiaura.common.security.InMemoryTokenRevocationStore;
 import com.shuklaji.apiaura.common.security.JwtAuthenticationFilter;
+import com.shuklaji.apiaura.common.security.RateLimitProperties;
 import com.shuklaji.apiaura.common.security.RestAccessDeniedHandler;
 import com.shuklaji.apiaura.common.security.RestAuthenticationEntryPoint;
+import com.shuklaji.apiaura.common.security.SecurityErrorResponseWriter;
 import com.shuklaji.apiaura.common.security.TokenRevocationValidator;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -33,7 +36,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({JwtProperties.class, CorsProperties.class, AdminProperties.class})
+@EnableConfigurationProperties({JwtProperties.class, CorsProperties.class, AdminProperties.class, RateLimitProperties.class})
 public class SecurityConfig {
 
     private static final String[] PUBLIC_ENDPOINTS = {
@@ -48,9 +51,28 @@ public class SecurityConfig {
     };
 
     @Bean
+    public ApiRateLimitFilter apiRateLimitFilter(
+            RateLimitProperties rateLimitProperties,
+            SecurityErrorResponseWriter errorResponseWriter
+    ) {
+        return new ApiRateLimitFilter(rateLimitProperties, errorResponseWriter);
+    }
+
+    @Bean
+    public FilterRegistrationBean<ApiRateLimitFilter> apiRateLimitFilterRegistration(
+            ApiRateLimitFilter apiRateLimitFilter
+    ) {
+        FilterRegistrationBean<ApiRateLimitFilter> registration =
+                new FilterRegistrationBean<>(apiRateLimitFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            ApiRateLimitFilter apiRateLimitFilter,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler
     ) throws Exception {
@@ -91,10 +113,12 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
+                        .requestMatchers("/actuator/**").hasRole("SUPER_ADMIN")
                         .anyRequest().authenticated()
                 )
 
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(apiRateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

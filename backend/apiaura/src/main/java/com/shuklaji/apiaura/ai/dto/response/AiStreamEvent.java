@@ -12,6 +12,10 @@ public class AiStreamEvent {
     private String type;
     private String node;
     private String token;
+    private String provider;
+    private String model;
+    private String capability;
+    private Boolean fallbackUsed;
     private AiMessageResponse message;
     private AiActionResponse action;
     private List<AiActionResponse> actions;

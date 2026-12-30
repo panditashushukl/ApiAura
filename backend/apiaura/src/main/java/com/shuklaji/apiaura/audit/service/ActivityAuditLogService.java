@@ -3,6 +3,7 @@ package com.shuklaji.apiaura.audit.service;
 import com.shuklaji.apiaura.audit.dto.response.AuditLogResponse;
 import com.shuklaji.apiaura.common.enums.AuditAction;
 import com.shuklaji.apiaura.common.enums.AuditEntityType;
+import com.shuklaji.apiaura.common.response.CursorPageResponse;
 import com.shuklaji.apiaura.common.response.PageResponse;
 import com.shuklaji.apiaura.project.dto.response.ProjectResponse;
 
@@ -26,6 +27,21 @@ public interface ActivityAuditLogService {
             Instant to,
             String search,
             int page,
+            int size
+    );
+
+    CursorPageResponse<AuditLogResponse> getByProjectCursor(
+            UUID projectId,
+            UUID userId,
+            AuditEntityType entityType,
+            UUID entityId,
+            UUID actorId,
+            String actorRole,
+            AuditAction action,
+            Instant from,
+            Instant to,
+            String search,
+            String cursor,
             int size
     );
 

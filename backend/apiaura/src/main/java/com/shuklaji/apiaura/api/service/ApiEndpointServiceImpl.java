@@ -46,6 +46,15 @@ public class ApiEndpointServiceImpl implements ApiEndpointService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<ApiEndpointResponse> getByProject(UUID projectId, UUID userId) {
+        projectAccessHelper.requireMember(projectId, userId);
+        return apiEndpointRepository.findAllByFolderProjectIdOrderBySortOrderAsc(projectId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public ApiEndpointResponse getById(UUID apiId, UUID userId) {
         ApiEndpoint api = apiEndpointRepository.findById(apiId)
                 .orElseThrow(() -> new ResourceNotFoundException("API not found"));

@@ -11,6 +11,8 @@ public interface ApiEndpointService {
 
     List<ApiEndpointResponse> getByFolder(UUID folderId, UUID userId);
 
+    List<ApiEndpointResponse> getByProject(UUID projectId, UUID userId);
+
     ApiEndpointResponse getById(UUID apiId, UUID userId);
 
     ApiEndpointResponse create(UUID userId, CreateApiEndpointRequest request);

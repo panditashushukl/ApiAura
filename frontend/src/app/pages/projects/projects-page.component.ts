@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, of } from 'rxjs';
@@ -11,6 +11,9 @@ import {
 import { AdminService } from '../../core/services/admin.service';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
+import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
+import { BreadcrumbItem, PageHeaderComponent } from '../../shared/ui/page-header.component';
+import { StatusBannerComponent } from '../../shared/ui/status-banner.component';
 import {
   ProjectCandidateUser,
   ProjectDetailsPaneComponent,
@@ -19,24 +22,40 @@ import {
 @Component({
   selector: 'app-projects-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProjectDetailsPaneComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    ProjectDetailsPaneComponent,
+    PageHeaderComponent,
+    StatusBannerComponent,
+    EmptyStateComponent,
+  ],
   template: `
-    <div class="p-6 max-w-6xl mx-auto space-y-6">
-      @if (statusMessage() || errorMessage()) {
-        <div
-          class="px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between"
-          [ngClass]="
-            errorMessage()
-              ? 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'
-              : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-          "
+    <div class="h-full flex flex-col bg-app overflow-y-auto">
+      @if (!selectedProject()) {
+        <app-page-header
+          title="Projects"
+          subtitle="Manage API projects, team access, and Postman / OpenAPI imports."
+          icon="▤"
+          [breadcrumbs]="breadcrumbs"
         >
-          <span>{{ errorMessage() ? '✕ ' + errorMessage() : '✓ ' + statusMessage() }}</span>
-          <button type="button" (click)="statusMessage.set(null); errorMessage.set(null)" class="cursor-pointer">
-            Dismiss
+          <button
+            type="button"
+            (click)="openCreate()"
+            class="btn-bhagwa px-4 py-2 text-xs rounded-xl shadow-sm cursor-pointer"
+          >
+            + New Project
           </button>
-        </div>
+        </app-page-header>
       }
+
+      <app-status-banner
+        [successMessage]="statusMessage()"
+        [errorMessage]="errorMessage()"
+        (dismiss)="statusMessage.set(null); errorMessage.set(null)"
+      ></app-status-banner>
+
+      <div class="p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
 
       @if (selectedProject(); as detailProject) {
         <app-project-details-pane
@@ -67,26 +86,14 @@ import {
           (removeMember)="removeMember($event)"
         ></app-project-details-pane>
       } @else {
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 class="text-xl font-bold text-main">Projects</h1>
-            <p class="text-xs text-secondary mt-0.5">
-              Manage API projects, inspect details, assign team members, and handle Postman / OpenAPI imports.
-            </p>
-          </div>
-          <button
-            type="button"
-            (click)="openCreate()"
-            class="px-4 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all cursor-pointer"
-          >
-            + New Project
-          </button>
-        </div>
-
         @if (projects().length === 0) {
-          <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
-            No projects found. Click <strong class="text-main">+ New Project</strong> to create one.
-          </div>
+          <app-empty-state
+            icon="▤"
+            title="No projects found"
+            message="Create your first project to organize environments, folders, API endpoints, test suites, and workflows."
+            actionLabel="+ New Project"
+            (actionClick)="openCreate()"
+          ></app-empty-state>
         } @else {
           <div class="flex flex-col gap-3">
             @for (proj of projects(); track proj.id) {
@@ -191,17 +198,28 @@ import {
 
       <!-- Create / Edit Project Modal -->
       @if (showModal()) {
-        <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div class="w-full max-w-md bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl">
-            <h2 class="text-base font-bold text-main">{{ editingId() ? 'Edit Project' : 'Create Project' }}</h2>
+        <div
+          class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="project-modal-title"
+          (click)="showModal.set(false)"
+        >
+          <div
+            class="w-full max-w-md bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-2xl"
+            (click)="$event.stopPropagation()"
+          >
+            <h2 id="project-modal-title" class="text-base font-bold text-main">
+              {{ editingId() ? 'Edit Project' : 'Create Project' }}
+            </h2>
             <div class="space-y-3">
-              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="Project Name" class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main" />
-              <input type="text" [ngModel]="formBaseUrl()" (ngModelChange)="formBaseUrl.set($event)" placeholder="Base URL (e.g. http://localhost:8080)" class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main" />
-              <textarea [ngModel]="formDesc()" (ngModelChange)="formDesc.set($event)" placeholder="Description" rows="3" class="w-full px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"></textarea>
+              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="Project Name" class="input-aura w-full px-3.5 py-2 text-xs" />
+              <input type="text" [ngModel]="formBaseUrl()" (ngModelChange)="formBaseUrl.set($event)" placeholder="Base URL (e.g. http://localhost:8080)" class="input-aura w-full px-3.5 py-2 text-xs font-mono" />
+              <textarea [ngModel]="formDesc()" (ngModelChange)="formDesc.set($event)" placeholder="Description" rows="3" class="input-aura w-full px-3.5 py-2 text-xs"></textarea>
             </div>
             <div class="flex justify-end gap-2 pt-2">
-              <button type="button" (click)="showModal.set(false)" class="px-4 py-2 text-xs font-medium bg-surface border border-app rounded-xl text-secondary cursor-pointer">Cancel</button>
-              <button type="button" (click)="save()" class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">
+              <button type="button" (click)="showModal.set(false)" class="btn-secondary px-4 py-2 text-xs rounded-xl cursor-pointer">Cancel</button>
+              <button type="button" [disabled]="!formName().trim()" (click)="save()" class="btn-bhagwa px-4 py-2 text-xs rounded-xl cursor-pointer">
                 {{ editingId() ? 'Save Changes' : 'Create' }}
               </button>
             </div>
@@ -211,16 +229,25 @@ import {
 
       <!-- Import / Export Modal -->
       @if (showImportExportModal() && targetProject()) {
-        <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div class="w-full max-w-lg bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl">
+        <div
+          class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-export-modal-title"
+          (click)="showImportExportModal.set(false)"
+        >
+          <div
+            class="w-full max-w-lg bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-2xl"
+            (click)="$event.stopPropagation()"
+          >
             <div class="flex items-center justify-between">
-              <h2 class="text-base font-bold text-main">Import / Export — {{ targetProject()!.name }}</h2>
-              <button type="button" (click)="showImportExportModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
+              <h2 id="import-export-modal-title" class="text-base font-bold text-main">Import / Export — {{ targetProject()!.name }}</h2>
+              <button type="button" (click)="showImportExportModal.set(false)" class="btn-secondary w-8 h-8 rounded-lg flex items-center justify-center text-xs cursor-pointer" aria-label="Close import export modal">✕</button>
             </div>
 
             <div class="flex items-center justify-between p-3 rounded-xl bg-subtle border border-app">
               <span class="text-xs font-semibold text-main">Export as Postman Collection v2.1</span>
-              <button type="button" (click)="exportCollection()" class="px-3 py-1.5 text-xs font-semibold bg-surface border border-app rounded-lg text-bhagwa hover:bg-surface-hover cursor-pointer">
+              <button type="button" (click)="exportCollection()" class="btn-secondary px-3 py-1.5 text-xs rounded-lg text-bhagwa cursor-pointer">
                 Download JSON
               </button>
             </div>
@@ -229,7 +256,7 @@ import {
               <div class="border-t border-app pt-4 space-y-3">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-bold text-main">Import Collection</span>
-                  <select [ngModel]="importFormat()" (ngModelChange)="importFormat.set($event)" class="px-2.5 py-1 text-xs bg-subtle border border-app rounded-lg text-main">
+                  <select [ngModel]="importFormat()" (ngModelChange)="importFormat.set($event)" class="input-aura px-2.5 py-1 text-xs">
                     <option value="POSTMAN">Postman v2.1 JSON</option>
                     <option value="OPENAPI">OpenAPI 3.0 JSON</option>
                   </select>
@@ -239,10 +266,10 @@ import {
                   (ngModelChange)="importContent.set($event)"
                   rows="6"
                   placeholder="Paste Postman Collection or OpenAPI JSON here..."
-                  class="w-full p-3 text-xs font-mono bg-subtle border border-app rounded-xl text-main"
+                  class="input-aura w-full p-3 text-xs font-mono"
                 ></textarea>
                 <div class="flex justify-end">
-                  <button type="button" (click)="runImport()" class="px-4 py-2 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-xl cursor-pointer">
+                  <button type="button" [disabled]="!importContent().trim()" (click)="runImport()" class="btn-bhagwa px-4 py-2 text-xs rounded-xl cursor-pointer">
                     Import into Project
                   </button>
                 </div>
@@ -251,6 +278,7 @@ import {
           </div>
         </div>
       }
+      </div>
     </div>
   `,
 })
@@ -261,6 +289,20 @@ export class ProjectsPageComponent implements OnInit {
   private readonly router = inject(Router);
 
   readonly projects = signal<ProjectDto[]>([]);
+  readonly breadcrumbs: BreadcrumbItem[] = [
+    { label: 'Platform', route: '/workspace' },
+    { label: 'Design' },
+    { label: 'Projects' },
+  ];
+
+  @HostListener('window:keydown.escape')
+  onEscape(): void {
+    if (this.showImportExportModal()) {
+      this.showImportExportModal.set(false);
+    } else if (this.showModal()) {
+      this.showModal.set(false);
+    }
+  }
   readonly rolesByProject = signal<Record<string, ProjectMemberRole>>({});
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);

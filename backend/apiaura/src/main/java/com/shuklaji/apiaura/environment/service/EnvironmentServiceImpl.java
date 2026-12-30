@@ -17,8 +17,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -66,7 +69,9 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         env.setProject(project);
         env.setName(name);
         env.setDescription(request.getDescription());
-        env.setVariables(request.getVariables() != null ? request.getVariables() : new HashMap<>());
+        Map<String, Object> vars = request.getVariables() != null ? request.getVariables() : new HashMap<>();
+        env.setVariables(vars);
+        env.setDisabledVariables(sanitizeDisabledVariables(request.getDisabledVariables(), vars));
         env.setDefault(makeDefault);
 
         Environment saved = environmentRepository.save(env);
@@ -100,6 +105,12 @@ public class EnvironmentServiceImpl implements EnvironmentService {
         }
         if (request.getVariables() != null) {
             env.setVariables(request.getVariables());
+        }
+        if (request.getDisabledVariables() != null) {
+            env.setDisabledVariables(sanitizeDisabledVariables(request.getDisabledVariables(), env.getVariables()));
+        } else if (request.getVariables() != null) {
+            // Drop any disabled keys that were deleted from variables.
+            env.setDisabledVariables(sanitizeDisabledVariables(env.getDisabledVariables(), env.getVariables()));
         }
         if (request.getIsDefault() != null) {
             if (Boolean.TRUE.equals(request.getIsDefault())) {
@@ -144,6 +155,21 @@ public class EnvironmentServiceImpl implements EnvironmentService {
                 });
     }
 
+    private List<String> sanitizeDisabledVariables(List<String> requested, Map<String, Object> vars) {
+        if (requested == null || requested.isEmpty() || vars == null || vars.isEmpty()) {
+            return new ArrayList<>();
+        }
+        LinkedHashSet<String> cleaned = new LinkedHashSet<>();
+        for (String key : requested) {
+            if (key == null) continue;
+            String trimmed = key.trim();
+            if (!trimmed.isEmpty() && vars.containsKey(trimmed)) {
+                cleaned.add(trimmed);
+            }
+        }
+        return new ArrayList<>(cleaned);
+    }
+
     private EnvironmentResponse toResponse(Environment env) {
         return EnvironmentResponse.builder()
                 .id(env.getId())
@@ -151,6 +177,7 @@ public class EnvironmentServiceImpl implements EnvironmentService {
                 .name(env.getName())
                 .description(env.getDescription())
                 .variables(env.getVariables())
+                .disabledVariables(env.getDisabledVariables() != null ? env.getDisabledVariables() : List.of())
                 .isDefault(env.isDefault())
                 .createdAt(env.getCreatedAt())
                 .updatedAt(env.getUpdatedAt())

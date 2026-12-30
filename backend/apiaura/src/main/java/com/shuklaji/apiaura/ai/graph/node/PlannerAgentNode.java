@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -47,13 +48,23 @@ public class PlannerAgentNode implements AsyncNodeActionWithConfig<AuraAgentStat
             return CompletableFuture.completedFuture(completeWithText(state, msg, 0));
         }
 
-        Optional<ChatModel> syncOpt = modelProvider.chatModel();
-        Optional<StreamingChatModel> streamOpt = modelProvider.streamingChatModel();
+        UUID projectId = parseUuidSafe(state.projectId());
+        UUID userId = parseUuidSafe(state.userId());
+        UUID sessionId = parseUuidSafe(state.sessionId());
+
+        Optional<ChatModel> syncOpt = modelProvider.chatModelFor(projectId, userId, sessionId, "planner_agent");
+        if (syncOpt == null || syncOpt.isEmpty()) {
+            syncOpt = modelProvider.chatModel();
+        }
+        Optional<StreamingChatModel> streamOpt = modelProvider.streamingChatModelFor(projectId, userId, sessionId, "planner_agent");
+        if (streamOpt == null || streamOpt.isEmpty()) {
+            streamOpt = modelProvider.streamingChatModel();
+        }
 
         if (syncOpt.isEmpty() && streamOpt.isEmpty()) {
-            String setupGuide = "Google Gemini AI is not configured yet (`GEMINI_API_KEY` is blank in backend configuration). "
-                    + "Set `GEMINI_API_KEY` in `backend/apiaura/.env` (and optionally `GEMINI_MODEL`, default `gemini-flash-latest`) "
-                    + "then restart the backend to enable live AI reasoning and tool execution.";
+            String setupGuide = "No LLM provider is configured yet (`GROQ_API_KEY` and `GEMINI_API_KEY` are blank in backend configuration). "
+                    + "Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` in `backend/apiaura/.env` "
+                    + "then restart the backend to enable dual-provider free-tier-first AI reasoning and tool execution.";
             return CompletableFuture.completedFuture(completeWithText(state, setupGuide, 0));
         }
 
@@ -153,5 +164,16 @@ public class PlannerAgentNode implements AsyncNodeActionWithConfig<AuraAgentStat
         updates.put(AuraAgentState.MODEL_NAME, modelProvider.modelName());
         updates.put(AuraAgentState.TOKEN_USAGE, state.tokenUsage() + tokens);
         return updates;
+    }
+
+    private UUID parseUuidSafe(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 }

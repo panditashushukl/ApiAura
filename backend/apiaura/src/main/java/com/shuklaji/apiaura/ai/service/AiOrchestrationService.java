@@ -373,9 +373,14 @@ public class AiOrchestrationService {
                 }
             } else {
                 lastState = output.state();
+                AuraModelProvider.RoutingMetadata meta = modelProvider.lastRoutingMetadata();
                 eventSink.accept(AiStreamEvent.builder()
                         .type("NODE_STATUS")
                         .node(output.node())
+                        .provider(meta != null ? meta.provider() : null)
+                        .model(meta != null && meta.modelId() != null ? meta.modelId() : null)
+                        .capability(meta != null ? meta.capability() : null)
+                        .fallbackUsed(meta != null ? meta.fallbackUsed() : null)
                         .build());
 
                 if (AuraGraphFactory.NODE_EXEC_LOW_TOOLS.equals(output.node())

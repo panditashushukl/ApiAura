@@ -1,156 +1,111 @@
 <div
-  [ngClass]="isFullScreen() ? 'fixed inset-0 z-50 flex flex-col bg-app overflow-hidden' : 'h-full flex flex-col bg-app overflow-hidden'"
+  [ngClass]="
+    isFullScreen()
+      ? 'fixed inset-0 z-40 flex flex-col bg-app overflow-hidden'
+      : 'h-full flex flex-col bg-app overflow-hidden'
+  "
 >
-  <!-- Top Bar / Project Selector -->
-  <div class="px-6 py-4 bg-surface border-b border-app flex flex-wrap items-center justify-between gap-4 shrink-0">
-    <div>
-      <h1 class="text-lg font-bold text-main">API Execution Workflows</h1>
-      <p class="text-xs text-secondary">
-        Customize API execution order, delays, status assertions, and chained variable extraction.
-      </p>
-    </div>
-
-    <div class="flex items-center gap-3">
-      <select
-        [ngModel]="selectedProjectId()"
-        (ngModelChange)="selectProject($event)"
-        class="px-3 py-2 text-xs font-semibold bg-subtle border border-app rounded-xl text-main"
-      >
-        @for (proj of projects(); track proj.id) {
-          <option [value]="proj.id">{{ proj.name }}</option>
-        }
-      </select>
-
-      @if (currentRole()) {
-        <span class="text-[10px] font-bold uppercase px-2 py-1 rounded-lg bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
-          {{ currentRole() }}
-        </span>
+  <app-page-header
+    title="API Execution Workflows"
+    subtitle="Chain API calls in order with delays, status assertions, and extracted runtime variables."
+    icon="⚡"
+    [badge]="headerBadge()"
+    [breadcrumbs]="breadcrumbs"
+  >
+    <!-- Mobile-only project selector (TopBar handles project switching on sm+) -->
+    <select
+      [ngModel]="selectedProjectId()"
+      (ngModelChange)="onMobileProjectChange($event)"
+      aria-label="Select active project"
+      class="input-aura sm:hidden px-3 py-2 text-xs font-semibold max-w-[180px]"
+    >
+      @for (proj of projects(); track proj.id) {
+        <option [value]="proj.id">{{ proj.name }}</option>
       }
+    </select>
 
-      @if (selectedWorkflowId() && authService.isAdmin()) {
-        <button
-          type="button"
-          (click)="openWorkflowHistory()"
-          class="px-3 py-2 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
-        >
-          Change Log
-        </button>
-      }
-
-      @if (selectedProjectId()) {
-        <button
-          type="button"
-          (click)="showMonitorsModal.set(true)"
-          class="px-3 py-2 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
-        >
-          Monitors ({{ monitors().length }})
-        </button>
-      }
-
+    @if (selectedWorkflowId() && authService.isAdmin()) {
       <button
         type="button"
-        (click)="toggleFullScreen()"
-        class="flex items-center gap-1.5 px-3 py-2 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
+        (click)="openWorkflowHistory()"
+        class="btn-secondary px-3 py-2 text-xs rounded-xl cursor-pointer"
       >
-        {{ isFullScreen() ? 'Exit Full Screen' : 'Full Screen' }}
+        Change Log
       </button>
-    </div>
-  </div>
+    }
 
-  @if (statusMessage() || errorMessage()) {
-    <div
-      class="px-6 py-2 border-b border-app text-xs font-semibold flex items-center justify-between shrink-0"
-      [ngClass]="
-        errorMessage()
-          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-          : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-      "
+    @if (selectedProjectId()) {
+      <button
+        type="button"
+        (click)="showMonitorsModal.set(true)"
+        class="btn-secondary px-3 py-2 text-xs rounded-xl cursor-pointer"
+      >
+        Monitors ({{ monitors().length }})
+      </button>
+    }
+
+    <button
+      type="button"
+      (click)="toggleFullScreen()"
+      class="btn-secondary px-3 py-2 text-xs rounded-xl cursor-pointer"
+      [attr.aria-pressed]="isFullScreen()"
     >
-      <span>{{ errorMessage() ? '✕ ' + errorMessage() : '✓ ' + statusMessage() }}</span>
-      <button type="button" (click)="statusMessage.set(null); errorMessage.set(null)" class="cursor-pointer">
-        Dismiss
-      </button>
-    </div>
-  }
+      {{ isFullScreen() ? 'Exit Full Screen' : 'Full Screen' }}
+    </button>
+  </app-page-header>
 
-  <div class="flex-1 flex overflow-hidden">
-    <!-- Left Workflows List -->
-    <aside class="w-64 border-r border-app bg-surface flex flex-col shrink-0 overflow-hidden">
-      <div class="p-3 border-b border-app flex items-center justify-between">
-        <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Saved Workflows</span>
-        @if (canEdit()) {
-          <button
-            type="button"
-            (click)="newWorkflowDraft()"
-            class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer"
-          >
-            + New
-          </button>
-        }
-      </div>
+  <app-status-banner
+    [successMessage]="statusMessage()"
+    [errorMessage]="errorMessage()"
+    (dismiss)="dismissBanners()"
+  ></app-status-banner>
 
-      <div class="flex-1 overflow-y-auto p-2 space-y-1">
-        @for (wf of workflows(); track wf.id) {
-          <div
-            (click)="selectWorkflow(wf)"
-            class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl cursor-pointer text-xs transition-colors group"
-            [ngClass]="
-              selectedWorkflowId() === wf.id
-                ? 'bg-bhagwa-500/15 text-main font-semibold border border-bhagwa-500/30'
-                : 'text-secondary hover:bg-surface-hover hover:text-main border border-transparent'
-            "
-          >
-            <div class="min-w-0">
-              <p class="truncate">{{ wf.name }}</p>
-              <p class="text-[10px] text-muted">{{ wf.steps.length }} step(s)</p>
-            </div>
-            @if (canEdit()) {
-              <button
-                type="button"
-                (click)="deleteWorkflow(wf.id, $event)"
-                class="opacity-0 group-hover:opacity-100 text-rose-600 dark:text-rose-400 text-[11px] px-1 cursor-pointer"
-                title="Delete Workflow"
-              >
-                ✕
-              </button>
-            }
-          </div>
-        } @empty {
-          <p class="text-xs text-muted p-4 text-center">No workflows yet. Build one on the right.</p>
-        }
-      </div>
-    </aside>
+  <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+    <app-workflow-sidebar
+      [workflows]="workflows()"
+      [selectedWorkflowId]="selectedWorkflowId()"
+      [canEdit]="canEdit()"
+      (newDraft)="newWorkflowDraft()"
+      (selectWorkflow)="selectWorkflow($event)"
+      (deleteWorkflow)="deleteWorkflow($event.id, $event.event)"
+    ></app-workflow-sidebar>
 
-    <!-- Main Workflow Builder & Execution Runner -->
-    <section class="flex-1 flex flex-col overflow-y-auto p-6 space-y-6">
+    <!-- Main Workflow Builder & Runner -->
+    <section class="flex-1 min-w-0 flex flex-col overflow-y-auto p-4 sm:p-6 space-y-5">
       <!-- Workflow Settings & Actions -->
-      <div class="bg-surface border border-app rounded-2xl p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <div class="flex-1 min-w-[240px] space-y-2">
-            <input
-              type="text"
-              [ngModel]="workflowName()"
-              (ngModelChange)="workflowName.set($event)"
-              [readonly]="!canEdit()"
-              placeholder="Workflow Name"
-              class="w-full text-base font-bold text-main bg-transparent border-b border-subtle focus:border-bhagwa-600 focus:outline-none pb-1"
-            />
-            <input
-              type="text"
-              [ngModel]="workflowDesc()"
-              (ngModelChange)="workflowDesc.set($event)"
-              [readonly]="!canEdit()"
-              placeholder="Optional description (e.g. Auth -> Create Order -> Verify Order)"
-              class="w-full text-xs text-secondary bg-transparent focus:outline-none"
-            />
+      <div class="bg-surface border border-app rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div class="flex-1 min-w-0 space-y-2.5">
+            <label class="block space-y-1">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Workflow Name</span>
+              <input
+                type="text"
+                [ngModel]="workflowName()"
+                (ngModelChange)="workflowName.set($event)"
+                [readonly]="!canEdit()"
+                placeholder="e.g. Auth → Create Order → Verify"
+                class="input-aura w-full px-3.5 py-2 text-sm font-bold"
+              />
+            </label>
+            <label class="block space-y-1">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Description</span>
+              <input
+                type="text"
+                [ngModel]="workflowDesc()"
+                (ngModelChange)="workflowDesc.set($event)"
+                [readonly]="!canEdit()"
+                placeholder="Optional description (e.g. Authenticates, creates an order, and checks status)"
+                class="input-aura w-full px-3.5 py-2 text-xs text-secondary"
+              />
+            </label>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 shrink-0 lg:pt-5">
             @if (canEdit()) {
               <button
                 type="button"
                 (click)="saveWorkflow()"
-                class="px-4 py-2 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                class="btn-secondary px-4 py-2 text-xs rounded-xl cursor-pointer"
               >
                 {{ selectedWorkflowId() ? 'Save Workflow' : 'Create Workflow' }}
               </button>
@@ -159,60 +114,68 @@
               type="button"
               [disabled]="isRunning() || !selectedWorkflowId()"
               (click)="runWorkflow()"
-              class="px-5 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-sm transition-all cursor-pointer"
+              class="btn-bhagwa px-5 py-2 text-xs rounded-xl shadow-sm cursor-pointer"
+              [title]="!selectedWorkflowId() ? 'Create or save the workflow before running' : 'Execute workflow'"
             >
               {{ isRunning() ? 'Running...' : '▶ Run Workflow' }}
             </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-4 pt-2 border-t border-subtle text-xs">
-          <div class="flex items-center gap-2">
-            <span class="text-muted font-semibold">Environment:</span>
+        <div class="flex flex-wrap items-center gap-4 pt-3 border-t border-subtle text-xs">
+          <label class="flex items-center gap-2">
+            <span class="text-muted font-semibold shrink-0">Environment:</span>
             <select
               [ngModel]="workflowEnvId()"
               (ngModelChange)="workflowEnvId.set($event)"
-              class="px-3 py-1.5 bg-subtle border border-app rounded-xl text-main text-xs"
+              [disabled]="!canEdit()"
+              class="input-aura px-3 py-1.5 text-xs"
             >
               <option [ngValue]="null">Project Default / None</option>
               @for (env of environments(); track env.id) {
                 <option [ngValue]="env.id">{{ env.name }}{{ env.isDefault ? ' (Default)' : '' }}</option>
               }
             </select>
-          </div>
+          </label>
 
-          <label class="flex items-center gap-2 text-secondary cursor-pointer">
+          <label class="flex items-center gap-2 text-secondary cursor-pointer select-none">
             <input
               type="checkbox"
+              class="w-4 h-4 rounded cursor-pointer"
               [ngModel]="stopOnFailure()"
               (ngModelChange)="stopOnFailure.set($event)"
               [disabled]="!canEdit()"
             />
-            Stop execution on step failure
+            <span>Stop execution on step failure</span>
           </label>
         </div>
       </div>
 
       <!-- Execution Pipeline Steps -->
-      <div class="bg-surface border border-app rounded-2xl p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-sm font-bold text-main">Execution Sequence ({{ steps().length }} Steps)</h2>
-            <p class="text-[11px] text-muted">
-              Steps execute top-to-bottom. Extract JSON fields (e.g. <code class="bg-subtle px-1 rounded">token</code> ← <code class="bg-subtle px-1 rounded">data.accessToken</code>) to reuse as <code class="bg-subtle px-1 rounded">{{ '{{token}}' }}</code> in later steps.
+      <div class="bg-surface border border-app rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-main">
+              Execution Sequence ({{ steps().length }} {{ steps().length === 1 ? 'Step' : 'Steps' }})
+            </h2>
+            <p class="text-[11px] text-muted mt-0.5 leading-relaxed">
+              Steps execute top-to-bottom. Extract JSON fields (e.g.
+              <code class="bg-subtle border border-subtle px-1 rounded">token</code> ←
+              <code class="bg-subtle border border-subtle px-1 rounded">data.accessToken</code>)
+              to reuse as
+              <code class="bg-subtle border border-subtle px-1 rounded">{{ '{{token}}' }}</code>
+              in later steps.
             </p>
           </div>
 
-          @if (canEdit()) {
-            <div class="flex items-center gap-2">
+          @if (canEdit() && projectApis().length > 0) {
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
               <select
                 [ngModel]="apiToAddId()"
                 (ngModelChange)="apiToAddId.set($event)"
-                class="px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main max-w-[260px]"
+                aria-label="Choose API endpoint to add as step"
+                class="input-aura px-3 py-2 text-xs max-w-[260px]"
               >
-                @if (projectApis().length === 0) {
-                  <option [ngValue]="null">No APIs in project</option>
-                }
                 @for (api of projectApis(); track api.id) {
                   <option [value]="api.id">{{ api.method }} — {{ api.name }}</option>
                 }
@@ -221,7 +184,7 @@
                 type="button"
                 [disabled]="!apiToAddId()"
                 (click)="addSelectedApiStep()"
-                class="px-3.5 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                class="btn-bhagwa px-3.5 py-2 text-xs rounded-xl cursor-pointer"
               >
                 + Add Step
               </button>
@@ -229,227 +192,45 @@
           }
         </div>
 
-        @if (steps().length === 0) {
-          <div class="p-8 border border-dashed border-app rounded-xl text-center text-xs text-muted">
-            Add APIs above to build your custom execution workflow.
+        @if (isLoadingApis()) {
+          <div class="p-6 rounded-xl bg-subtle/60 border border-subtle text-center text-xs text-muted">
+            Loading project APIs...
           </div>
+        } @else if (steps().length === 0 && projectApis().length === 0) {
+          <app-empty-state
+            icon="⬡"
+            title="No APIs in this project yet"
+            message="Create a folder and add at least one HTTP endpoint before chaining steps inside a workflow."
+            actionLabel="Open Folders & APIs →"
+            actionRoute="/collections"
+          ></app-empty-state>
+        } @else if (steps().length === 0) {
+          <app-empty-state
+            icon="⚡"
+            title="Ready to build your pipeline"
+            message="Select an API endpoint above and click + Add Step to define execution order, delays, assertions, and variable chaining."
+          ></app-empty-state>
         } @else {
           <div class="space-y-2.5">
-            @for (step of steps(); track $index) {
-              <div class="border border-app rounded-xl bg-subtle/50 overflow-hidden">
-                <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <span class="w-6 h-6 rounded-full bg-bhagwa-500/15 text-bhagwa text-[11px] font-bold flex items-center justify-center shrink-0">
-                      {{ $index + 1 }}
-                    </span>
-                    @if (canEdit()) {
-                      <input type="checkbox" [(ngModel)]="step.enabled" class="rounded cursor-pointer" title="Enable Step" />
-                    }
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded border shrink-0" [ngClass]="methodBadgeClass(step.apiMethod)">
-                      {{ step.apiMethod }}
-                    </span>
-                    <div class="min-w-0">
-                      <p class="text-xs font-bold text-main truncate" [class.opacity-50]="!step.enabled">{{ step.apiName }}</p>
-                      <p class="text-[11px] font-mono text-muted truncate">{{ step.apiUrl }}</p>
-                    </div>
-                  </div>
-
-                  <div class="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      (click)="step.expanded = !step.expanded"
-                      class="px-2.5 py-1 text-[11px] font-semibold bg-surface border border-app rounded-lg text-secondary hover:text-main cursor-pointer"
-                    >
-                      {{ step.expanded ? 'Hide Config' : 'Configure' }}
-                    </button>
-                    @if (canEdit()) {
-                      <button
-                        type="button"
-                        [disabled]="$index === 0"
-                        (click)="moveStep($index, -1)"
-                        class="px-2 py-1 text-xs bg-surface border border-app rounded-lg text-secondary hover:text-main disabled:opacity-40 cursor-pointer"
-                        title="Move Up"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        [disabled]="$index === steps().length - 1"
-                        (click)="moveStep($index, 1)"
-                        class="px-2 py-1 text-xs bg-surface border border-app rounded-lg text-secondary hover:text-main disabled:opacity-40 cursor-pointer"
-                        title="Move Down"
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        (click)="removeStep($index)"
-                        class="px-2 py-1 text-xs bg-rose-500/10 border border-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer"
-                        title="Remove Step"
-                      >
-                        ✕
-                      </button>
-                    }
-                  </div>
-                </div>
-
-                @if (step.expanded) {
-                  <div class="px-4 py-3 border-t border-app bg-surface space-y-3 text-xs">
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <label class="space-y-1">
-                        <span class="text-[11px] font-semibold text-secondary">Expected HTTP Status</span>
-                        <input
-                          type="number"
-                          [(ngModel)]="step.expectedStatus"
-                          [readonly]="!canEdit()"
-                          placeholder="200"
-                          class="w-full px-2.5 py-1.5 bg-subtle border border-app rounded-lg text-main"
-                        />
-                      </label>
-                      <label class="space-y-1">
-                        <span class="text-[11px] font-semibold text-secondary">Delay Before Step (ms)</span>
-                        <input
-                          type="number"
-                          [(ngModel)]="step.delayMs"
-                          [readonly]="!canEdit()"
-                          min="0"
-                          max="10000"
-                          class="w-full px-2.5 py-1.5 bg-subtle border border-app rounded-lg text-main"
-                        />
-                      </label>
-                      <label class="flex items-center gap-2 pt-5 text-secondary cursor-pointer">
-                        <input type="checkbox" [(ngModel)]="step.continueOnError" [disabled]="!canEdit()" />
-                        Continue workflow if this step fails
-                      </label>
-                    </div>
-
-                    <div class="space-y-1.5">
-                      <div class="flex items-center justify-between">
-                        <span class="text-[11px] font-semibold text-secondary">Extract JSON Variables from Response</span>
-                        @if (canEdit()) {
-                          <button type="button" (click)="addExtractPair(step)" class="text-[11px] font-semibold text-bhagwa hover:underline cursor-pointer">
-                            + Add Extraction
-                          </button>
-                        }
-                      </div>
-                      @for (pair of step.extractPairs; track $index) {
-                        <div class="flex items-center gap-2">
-                          <input type="text" [(ngModel)]="pair.key" [readonly]="!canEdit()" placeholder="Variable name (e.g. token)" class="flex-1 px-2.5 py-1.5 bg-subtle border border-app rounded-lg text-main font-mono" />
-                          <span class="text-muted">←</span>
-                          <input type="text" [(ngModel)]="pair.value" [readonly]="!canEdit()" placeholder="JSON path (e.g. data.accessToken)" class="flex-1 px-2.5 py-1.5 bg-subtle border border-app rounded-lg text-main font-mono" />
-                          @if (canEdit()) {
-                            <button type="button" (click)="removeExtractPair(step, $index)" class="text-rose-600 dark:text-rose-400 px-1.5 cursor-pointer">✕</button>
-                          }
-                        </div>
-                      }
-                    </div>
-
-                    <label class="block space-y-1">
-                      <span class="text-[11px] font-semibold text-secondary">Body Override (optional)</span>
-                      <textarea
-                        [(ngModel)]="step.bodyOverride"
-                        [readonly]="!canEdit()"
-                        rows="2"
-                        [placeholder]="'Optional JSON override, supports {{variable}}'"
-                        class="w-full p-2.5 font-mono text-xs bg-subtle border border-app rounded-lg text-main"
-                      ></textarea>
-                    </label>
-                  </div>
-                }
-              </div>
+            @for (step of steps(); track step.localId) {
+              <app-workflow-step-card
+                [step]="step"
+                [index]="$index"
+                [totalSteps]="steps().length"
+                [canEdit]="canEdit()"
+                (stepChange)="updateStep($index, $event)"
+                (moveUp)="moveStep($index, -1)"
+                (moveDown)="moveStep($index, 1)"
+                (duplicate)="duplicateStep($index)"
+                (remove)="removeStep($index)"
+              ></app-workflow-step-card>
             }
           </div>
         }
       </div>
 
-      <!-- Execution Results Report -->
-      @if (executionResult()) {
-        @let report = executionResult()!;
-        <div class="bg-surface border border-app rounded-2xl p-5 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-subtle pb-3">
-            <div class="flex items-center gap-3">
-              <span
-                class="px-2.5 py-1 rounded-lg border text-xs font-bold"
-                [ngClass]="
-                  report.success
-                    ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                    : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
-                "
-              >
-                {{ report.success ? '✓ Workflow Passed' : '✕ Workflow Failed' }}
-              </span>
-              <span class="text-xs text-secondary">
-                Executed <strong class="text-main">{{ report.executedSteps }}/{{ report.totalSteps }}</strong> steps
-                (<span class="text-emerald-600 dark:text-emerald-400 font-semibold">{{ report.passedSteps }} passed</span>,
-                <span class="text-rose-600 dark:text-rose-400 font-semibold">{{ report.failedSteps }} failed</span>)
-              </span>
-            </div>
-            <span class="text-xs text-muted">Total Time: <strong class="text-main">{{ report.totalDurationMs }} ms</strong></span>
-          </div>
-
-          @if (finalVariableEntries().length > 0) {
-            <div class="bg-subtle border border-app rounded-xl p-3 space-y-1">
-              <p class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Runtime Variables</p>
-              <div class="flex flex-wrap gap-2">
-                @for (v of finalVariableEntries(); track v.key) {
-                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-surface border border-app text-main">
-                    {{ v.key }} = {{ v.value }}
-                  </span>
-                }
-              </div>
-            </div>
-          }
-
-          <div class="space-y-2.5">
-            @for (res of report.stepResults; track $index) {
-              <div class="border border-app rounded-xl p-4 space-y-2 bg-app">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <span
-                      class="text-[10px] font-bold px-2 py-0.5 rounded border"
-                      [ngClass]="
-                        res.passed
-                          ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                          : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
-                      "
-                    >
-                      {{ res.passed ? 'PASS' : 'FAIL' }}
-                    </span>
-                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border" [ngClass]="methodBadgeClass(res.method)">
-                      {{ res.method }}
-                    </span>
-                    <span class="text-xs font-bold text-main">{{ res.apiName }}</span>
-                    <span class="text-[11px] font-mono text-muted">{{ res.resolvedUrl }}</span>
-                  </div>
-                  <div class="flex items-center gap-3 text-xs">
-                    @if (res.statusCode) {
-                      <span class="font-bold text-main">HTTP {{ res.statusCode }}</span>
-                    }
-                    <span class="text-muted">{{ res.durationMs }} ms</span>
-                  </div>
-                </div>
-
-                @if (res.error) {
-                  <p class="text-xs font-mono text-rose-600 dark:text-rose-400">{{ res.error }}</p>
-                }
-
-                @if (objectEntries(res.extractedVariables).length > 0) {
-                  <div class="flex flex-wrap gap-1.5">
-                    @for (ext of objectEntries(res.extractedVariables); track ext.key) {
-                      <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
-                        Extracted {{ ext.key }} = {{ ext.value }}
-                      </span>
-                    }
-                  </div>
-                }
-
-                @if (res.responseBody) {
-                  <pre class="text-[11px] font-mono text-secondary bg-surface border border-subtle rounded-lg p-2.5 max-h-36 overflow-y-auto whitespace-pre-wrap break-words">{{ res.responseBody }}</pre>
-                }
-              </div>
-            }
-          </div>
-        </div>
+      @if (executionResult(); as report) {
+        <app-workflow-execution-report [report]="report"></app-workflow-execution-report>
       }
     </section>
   </div>
@@ -457,14 +238,30 @@
 
 <!-- Workflow Change History Drawer -->
 @if (showWorkflowHistoryDrawer()) {
-  <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end" (click)="showWorkflowHistoryDrawer.set(false)">
-    <div class="w-full max-w-md bg-surface-elevated border-l border-app h-full p-6 overflow-y-auto space-y-4 shadow-2xl" (click)="$event.stopPropagation()">
+  <div
+    class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Workflow Change History"
+    (click)="showWorkflowHistoryDrawer.set(false)"
+  >
+    <div
+      class="w-full max-w-md bg-surface-elevated border-l border-app h-full p-6 overflow-y-auto space-y-4 shadow-2xl"
+      (click)="$event.stopPropagation()"
+    >
       <div class="flex items-center justify-between border-b border-app pb-3">
-        <div>
+        <div class="min-w-0">
           <h2 class="text-base font-bold text-main">Workflow Change History</h2>
-          <p class="text-[11px] text-muted">{{ workflowName() }}</p>
+          <p class="text-[11px] text-muted truncate">{{ workflowName() }}</p>
         </div>
-        <button type="button" (click)="showWorkflowHistoryDrawer.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
+        <button
+          type="button"
+          (click)="showWorkflowHistoryDrawer.set(false)"
+          class="btn-secondary w-8 h-8 rounded-lg flex items-center justify-center text-xs cursor-pointer"
+          aria-label="Close change history"
+        >
+          ✕
+        </button>
       </div>
 
       <div class="space-y-2.5">
@@ -472,15 +269,18 @@
           <div class="p-3 rounded-xl bg-subtle border border-app text-xs space-y-2">
             <div class="flex items-center justify-between">
               <span class="font-bold text-bhagwa">{{ log.action }}</span>
-              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface border border-app text-secondary">{{ log.actorRole }}</span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface border border-app text-secondary">
+                {{ log.actorRole }}
+              </span>
             </div>
             <p class="text-[11px] text-secondary">
-              By <strong class="text-main">{{ log.actorName || log.actorEmail || 'System' }}</strong> • {{ log.createdAt | date: 'short' }}
+              By <strong class="text-main">{{ log.actorName || log.actorEmail || 'System' }}</strong> •
+              {{ log.createdAt | date: 'short' }}
             </p>
             @if (log.diff && log.diff.length > 0) {
               <div class="space-y-1 pt-1 border-t border-app">
                 @for (d of log.diff; track d.field) {
-                  <div class="text-[11px] font-mono">
+                  <div class="text-[11px] font-mono break-all">
                     <span class="font-semibold text-main">{{ d.field }}:</span>
                     <span class="text-rose-600 dark:text-rose-400"> {{ d.oldValue ?? 'null' }}</span> →
                     <span class="text-emerald-600 dark:text-emerald-400">{{ d.newValue ?? 'null' }}</span>
@@ -497,55 +297,15 @@
   </div>
 }
 
-<!-- Scheduled Monitors Modal -->
 @if (showMonitorsModal()) {
-  <div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="w-full max-w-xl bg-surface-elevated border border-app rounded-2xl p-6 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h2 class="text-base font-bold text-main">Scheduled Workflow Monitors</h2>
-        <button type="button" (click)="showMonitorsModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
-      </div>
-
-      @if (canEdit() && selectedWorkflowId()) {
-        <div class="p-3.5 rounded-xl bg-subtle border border-app space-y-2.5">
-          <p class="text-xs font-bold text-main">Schedule Selected Workflow ({{ workflowName() }})</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input type="text" [ngModel]="monitorName()" (ngModelChange)="monitorName.set($event)" placeholder="Monitor Name" class="px-3 py-1.5 text-xs bg-surface border border-app rounded-lg text-main" />
-            <input type="text" [ngModel]="monitorCron()" (ngModelChange)="monitorCron.set($event)" placeholder="0 */5 * * * *" class="px-3 py-1.5 text-xs font-mono bg-surface border border-app rounded-lg text-main" />
-          </div>
-          <div class="flex items-center gap-2">
-            <input type="email" [ngModel]="monitorEmail()" (ngModelChange)="monitorEmail.set($event)" placeholder="Alert Email on Failure (optional)" class="flex-1 px-3 py-1.5 text-xs bg-surface border border-app rounded-lg text-main" />
-            <button type="button" (click)="createMonitor()" class="px-3.5 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">Schedule</button>
-          </div>
-        </div>
-      }
-
-      <div class="space-y-2">
-        @for (m of monitors(); track m.id) {
-          <div class="p-3 rounded-xl bg-subtle border border-app text-xs flex items-center justify-between gap-3">
-            <div class="space-y-0.5 min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-main">{{ m.name }}</span>
-                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-app text-secondary">{{ m.cronExpression }}</span>
-                @if (m.lastStatus) {
-                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded" [ngClass]="m.lastStatus === 'PASSED' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'">
-                    {{ m.lastStatus }}
-                  </span>
-                }
-              </div>
-              <p class="text-[11px] text-muted truncate">Workflow: {{ m.workflowName }} {{ m.lastSummary ? '• ' + m.lastSummary : '' }}</p>
-            </div>
-            @if (canEdit()) {
-              <div class="flex items-center gap-2 shrink-0">
-                <input type="checkbox" [checked]="m.enabled" (change)="toggleMonitor(m)" class="rounded cursor-pointer" />
-                <button type="button" (click)="deleteMonitor(m.id)" class="text-rose-600 dark:text-rose-400 cursor-pointer">Delete</button>
-              </div>
-            }
-          </div>
-        } @empty {
-          <p class="text-xs text-muted text-center py-4">No scheduled monitors yet.</p>
-        }
-      </div>
-    </div>
-  </div>
+  <app-workflow-monitors-modal
+    [monitors]="monitors()"
+    [selectedWorkflowId]="selectedWorkflowId()"
+    [workflowName]="workflowName()"
+    [canEdit]="canEdit()"
+    (close)="showMonitorsModal.set(false)"
+    (create)="handleCreateMonitor($event)"
+    (toggle)="toggleMonitor($event)"
+    (delete)="deleteMonitor($event)"
+  ></app-workflow-monitors-modal>
 }

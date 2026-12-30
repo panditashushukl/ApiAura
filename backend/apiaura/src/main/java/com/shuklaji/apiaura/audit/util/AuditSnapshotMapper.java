@@ -14,6 +14,7 @@ import com.shuklaji.apiaura.workflow.entity.WorkflowStep;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -48,6 +49,7 @@ public final class AuditSnapshotMapper {
         m.put("description", e.getDescription());
         m.put("isDefault", e.isDefault());
         m.put("variables", e.getVariables() != null ? new LinkedHashMap<>(e.getVariables()) : Map.of());
+        m.put("disabledVariables", e.getDisabledVariables() != null ? List.copyOf(e.getDisabledVariables()) : List.of());
         return m;
     }
 

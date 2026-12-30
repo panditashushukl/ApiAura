@@ -1,20 +1,23 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { AiCopilotPanelComponent } from '../../components/ai-copilot/ai-copilot-panel.component';
 import { EnvironmentDto } from '../../core/models/workspace.models';
 import { AiChatService } from '../../core/services/ai-chat.service';
+import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 
 @Component({
   selector: 'app-ai-assistant-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, AiCopilotPanelComponent],
+  imports: [CommonModule, FormsModule, RouterLink, AiCopilotPanelComponent],
   templateUrl: './ai-assistant-page.component.html',
 })
 export class AiAssistantPageComponent implements OnInit {
   private readonly workspaceService = inject(WorkspaceService);
   readonly aiChatService = inject(AiChatService);
+  readonly authService = inject(AuthService);
 
   readonly projects = this.workspaceService.projects;
   readonly selectedProjectId = this.workspaceService.activeProjectId;

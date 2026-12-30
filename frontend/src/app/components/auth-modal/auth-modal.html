@@ -7,11 +7,11 @@
     aria-labelledby="auth-modal-title"
   >
     <div
-      class="relative w-full max-w-md bg-surface-elevated border border-app rounded-2xl shadow-2xl p-6 sm:p-8 text-text-main max-h-[92vh] overflow-y-auto"
+      class="relative w-full max-w-md bg-surface-elevated border border-app rounded-2xl shadow-2xl p-5 sm:p-6 text-text-main max-h-[94vh] overflow-y-auto"
       (click)="$event.stopPropagation()"
     >
       <!-- Header: Brand Name (Left) and Mode (Right) in smaller font -->
-      <div class="flex items-center justify-between pb-3.5 mb-5 border-b border-app">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-app">
         <!-- Brand Name (Left, smaller size) -->
         <app-logo size="sm" [showText]="true" textSize="sm"></app-logo>
 
@@ -75,7 +75,7 @@
       }
 
       <!-- Common Form -->
-      <form (ngSubmit)="onSubmit()" class="space-y-4">
+      <form (ngSubmit)="onSubmit()" class="space-y-3">
         @if (mode() === 'register') {
           <!-- Name Field (Register only) -->
           <div class="space-y-1.5">
@@ -338,7 +338,7 @@
       </form>
 
       <!-- Footer switch link -->
-      <div class="mt-6 text-center text-xs text-text-secondary">
+      <div class="mt-4 text-center text-xs text-text-secondary">
         @if (mode() === 'login') {
           Don't have an account?
           <button

@@ -21,7 +21,9 @@ import com.shuklaji.apiaura.testcase.entity.TestCase;
 import com.shuklaji.apiaura.testcase.repository.TestCaseRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -41,6 +43,7 @@ public class TestCaseServiceImpl implements TestCaseService {
     private final HttpExecutionService httpExecutionService;
     private final ObjectMapper objectMapper;
     private final AuditEventPublisher auditPublisher;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional(readOnly = true)
@@ -145,20 +148,32 @@ public class TestCaseServiceImpl implements TestCaseService {
         );
     }
 
-    @Override
-    @Transactional
-    public TestSuiteRunResponse runByApi(UUID apiId, UUID userId, UUID environmentId) {
-        ApiEndpoint api = apiEndpointRepository.findById(apiId)
-                .orElseThrow(() -> new ResourceNotFoundException("API not found"));
-        projectAccessHelper.requireMember(api.getFolder().getProject().getId(), userId);
+    private record RunSnapshot(UUID apiId, String apiName, UUID projectId, UUID orgId, List<TestCase> cases) {
+    }
 
-        List<TestCase> cases = testCaseRepository.findAllByApiIdAndEnabledTrue(apiId);
+    @Override
+    public TestSuiteRunResponse runByApi(UUID apiId, UUID userId, UUID environmentId) {
+        TransactionTemplate readTx = new TransactionTemplate(transactionManager);
+        readTx.setReadOnly(true);
+
+        // Release DB connection before issuing outbound HTTP test calls
+        RunSnapshot snapshot = readTx.execute(status -> {
+            ApiEndpoint api = apiEndpointRepository.findById(apiId)
+                    .orElseThrow(() -> new ResourceNotFoundException("API not found"));
+            Project project = api.getFolder().getProject();
+            UUID projectId = project.getId();
+            projectAccessHelper.requireMember(projectId, userId);
+            UUID orgId = project.getOrganization() != null ? project.getOrganization().getId() : null;
+            List<TestCase> cases = new ArrayList<>(testCaseRepository.findAllByApiIdAndEnabledTrue(apiId));
+            return new RunSnapshot(api.getId(), api.getName(), projectId, orgId, cases);
+        });
+
         List<TestCaseRunResult> results = new ArrayList<>();
         int passedCount = 0;
         int failedCount = 0;
         long totalDuration = 0L;
 
-        for (TestCase tc : cases) {
+        for (TestCase tc : snapshot.cases()) {
             ExecuteSavedApiRequest overrides = buildOverrides(tc, environmentId);
             HttpExecutionResponse execRes = httpExecutionService.executeSavedApi(apiId, userId, overrides);
             totalDuration += execRes.getDurationMs();
@@ -180,17 +195,16 @@ public class TestCaseServiceImpl implements TestCaseService {
                     .build());
         }
 
-        Project project = api.getFolder().getProject();
         auditPublisher.publishExecution(
-                project.getOrganization() != null ? project.getOrganization().getId() : null,
-                project.getId(),
+                snapshot.orgId(),
+                snapshot.projectId(),
                 AuditEntityType.TEST_CASE,
-                api.getId(),
-                "Test Suite: " + api.getName(),
+                snapshot.apiId(),
+                "Test Suite: " + snapshot.apiName(),
                 userId,
                 null,
                 Map.of(
-                        "totalTests", cases.size(),
+                        "totalTests", snapshot.cases().size(),
                         "passedTests", passedCount,
                         "failedTests", failedCount,
                         "totalDurationMs", totalDuration
@@ -198,9 +212,9 @@ public class TestCaseServiceImpl implements TestCaseService {
         );
 
         return TestSuiteRunResponse.builder()
-                .apiId(api.getId())
-                .apiName(api.getName())
-                .totalTests(cases.size())
+                .apiId(snapshot.apiId())
+                .apiName(snapshot.apiName())
+                .totalTests(snapshot.cases().size())
                 .passedTests(passedCount)
                 .failedTests(failedCount)
                 .totalDurationMs(totalDuration)

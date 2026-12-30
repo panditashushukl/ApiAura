@@ -1,18 +1,24 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom, map, tap } from 'rxjs';
 import { environment } from '../../../environments/environment.development';
+import { ApiCacheService, CACHE_POLICIES } from '../data/api-cache.service';
 import {
   AiActionDto,
   AiChatTurnResponse,
   AiMessageDto,
   AiSessionDto,
   AiStreamEvent,
+  AiUsageEventDto,
+  AiUsageSummaryDto,
   ConfirmAiActionPayload,
   CreateAiSessionPayload,
+  ModelDescriptorDto,
+  ProviderHealthResponseDto,
   SendAiMessagePayload,
 } from '../models/ai.models';
 import { ApiResponse } from '../models/auth.models';
+import { PageResponse } from '../models/admin.models';
 import { AuthService } from './auth.service';
 
 @Injectable({
@@ -21,6 +27,7 @@ import { AuthService } from './auth.service';
 export class AiChatService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
+  private readonly apiCache = inject(ApiCacheService);
   private readonly baseUrl = environment.apiBaseUrl;
 
   readonly sessions = signal<AiSessionDto[]>([]);
@@ -32,6 +39,10 @@ export class AiChatService {
   readonly isStreaming = signal<boolean>(false);
   readonly streamingText = signal<string>('');
   readonly activeNode = signal<string | null>(null);
+  readonly activeProvider = signal<string | null>(null);
+  readonly activeModel = signal<string | null>(null);
+  readonly activeCapability = signal<string | null>(null);
+  readonly activeFallbackUsed = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
 
   /** Incremented whenever an AI action successfully mutates or executes project artifacts. */
@@ -39,17 +50,38 @@ export class AiChatService {
 
   private activeAbortController: AbortController | null = null;
 
-  listSessions(projectId: string): Observable<AiSessionDto[]> {
+  constructor() {
+    effect(() => {
+      if (!this.authService.isAuthenticated()) {
+        this.sessions.set([]);
+        this.resetActiveSession();
+      }
+    });
+  }
+
+  listSessions(projectId: string, forceRefresh = false): Observable<AiSessionDto[]> {
     this.isLoadingSessions.set(true);
-    return this.http
-      .get<ApiResponse<AiSessionDto[]>>(`${this.baseUrl}/ai/projects/${projectId}/sessions`, {
-        withCredentials: true,
-      })
+    return this.apiCache
+      .fetch(
+        `ai:sessions:${projectId}`,
+        () =>
+          this.http
+            .get<ApiResponse<AiSessionDto[]>>(`${this.baseUrl}/ai/projects/${projectId}/sessions`, {
+              withCredentials: true,
+            })
+            .pipe(map((res) => res.data || [])),
+        CACHE_POLICIES.OPERATIONAL,
+        { forceRefresh },
+      )
       .pipe(
-        map((res) => res.data || []),
-        tap((list) => {
-          this.sessions.set(list);
-          this.isLoadingSessions.set(false);
+        tap({
+          next: (list) => {
+            this.sessions.set(list);
+            this.isLoadingSessions.set(false);
+          },
+          error: () => {
+            this.isLoadingSessions.set(false);
+          },
         }),
       );
   }
@@ -64,6 +96,7 @@ export class AiChatService {
       .pipe(
         map((res) => res.data),
         tap((created) => {
+          this.apiCache.invalidateByPrefix(`ai:sessions:${projectId}`);
           this.sessions.update((prev) => [created, ...prev]);
           this.setActiveSessionState(created);
         }),
@@ -89,12 +122,88 @@ export class AiChatService {
       .pipe(
         map(() => undefined),
         tap(() => {
+          this.apiCache.invalidateByPrefix('ai:sessions:');
           this.sessions.update((prev) => prev.filter((s) => s.id !== sessionId));
           if (this.activeSession()?.id === sessionId) {
             this.resetActiveSession();
           }
         }),
       );
+  }
+
+  getUsageSummary(windowHours = 24, forceRefresh = false): Observable<AiUsageSummaryDto> {
+    return this.apiCache.fetch(
+      `ai:usageSummary:${windowHours}`,
+      () =>
+        this.http
+          .get<ApiResponse<AiUsageSummaryDto>>(`${this.baseUrl}/ai/usage/summary`, {
+            params: { windowHours: String(windowHours) },
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.TELEMETRY,
+      { forceRefresh },
+    );
+  }
+
+  getUsageEvents(filters?: {
+    provider?: string;
+    modelId?: string;
+    success?: boolean | null;
+    fallbackUsed?: boolean | null;
+    rateLimited?: boolean | null;
+    page?: number;
+    size?: number;
+  }): Observable<PageResponse<AiUsageEventDto>> {
+    let params = new HttpParams();
+    if (filters?.provider) params = params.set('provider', filters.provider);
+    if (filters?.modelId) params = params.set('modelId', filters.modelId);
+    if (filters?.success !== null && filters?.success !== undefined) {
+      params = params.set('success', String(filters.success));
+    }
+    if (filters?.fallbackUsed !== null && filters?.fallbackUsed !== undefined) {
+      params = params.set('fallbackUsed', String(filters.fallbackUsed));
+    }
+    if (filters?.rateLimited !== null && filters?.rateLimited !== undefined) {
+      params = params.set('rateLimited', String(filters.rateLimited));
+    }
+    params = params.set('page', String(filters?.page ?? 0));
+    params = params.set('size', String(filters?.size ?? 25));
+
+    return this.http
+      .get<ApiResponse<PageResponse<AiUsageEventDto>>>(`${this.baseUrl}/ai/usage/events`, {
+        params,
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
+  }
+
+  getProviderHealth(forceRefresh = false): Observable<ProviderHealthResponseDto> {
+    return this.apiCache.fetch(
+      'ai:providerHealth',
+      () =>
+        this.http
+          .get<ApiResponse<ProviderHealthResponseDto>>(`${this.baseUrl}/ai/providers/health`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data)),
+      CACHE_POLICIES.TELEMETRY,
+      { forceRefresh },
+    );
+  }
+
+  getModels(forceRefresh = false): Observable<ModelDescriptorDto[]> {
+    return this.apiCache.fetch(
+      'ai:models',
+      () =>
+        this.http
+          .get<ApiResponse<ModelDescriptorDto[]>>(`${this.baseUrl}/ai/models`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data || [])),
+      CACHE_POLICIES.CATALOG,
+      { forceRefresh },
+    );
   }
 
   sendMessageSync(sessionId: string, payload: SendAiMessagePayload): Observable<AiChatTurnResponse> {
@@ -244,6 +353,10 @@ export class AiChatService {
     this.activeSession.set(null);
     this.messages.set([]);
     this.actions.set([]);
+    this.activeProvider.set(null);
+    this.activeModel.set(null);
+    this.activeCapability.set(null);
+    this.activeFallbackUsed.set(false);
     this.errorMessage.set(null);
   }
 
@@ -286,6 +399,12 @@ export class AiChatService {
       case 'NODE_STATUS':
         if (event.node) {
           this.activeNode.set(event.node);
+        }
+        if (event.provider) this.activeProvider.set(event.provider);
+        if (event.model) this.activeModel.set(event.model);
+        if (event.capability) this.activeCapability.set(event.capability);
+        if (event.fallbackUsed !== undefined && event.fallbackUsed !== null) {
+          this.activeFallbackUsed.set(event.fallbackUsed);
         }
         break;
       case 'TOKEN':

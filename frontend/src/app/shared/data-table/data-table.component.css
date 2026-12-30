@@ -1,0 +1,43 @@
+.dt-container {
+  container-type: inline-size;
+}
+
+.dt-cards-wrapper {
+  display: none;
+}
+
+@container (max-width: 640px) {
+  .dt-table-wrapper {
+    display: none;
+  }
+
+  .dt-cards-wrapper {
+    display: block;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-subtle) 25%,
+    var(--bg-surface-hover) 50%,
+    var(--bg-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: dt-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes dt-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

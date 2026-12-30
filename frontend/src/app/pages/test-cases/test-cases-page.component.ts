@@ -1,5 +1,13 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   ApiEndpointDto,
@@ -10,200 +18,234 @@ import {
 } from '../../core/models/workspace.models';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
+import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
+import { methodBadgeClass, statusBadgeClass } from '../../shared/ui/http-badges.util';
+import { BreadcrumbItem, PageHeaderComponent } from '../../shared/ui/page-header.component';
+import { StatusBannerComponent } from '../../shared/ui/status-banner.component';
 
 @Component({
   selector: 'app-test-cases-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, StatusBannerComponent, EmptyStateComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="p-6 max-w-6xl mx-auto space-y-6">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 class="text-xl font-bold text-main">Test Cases</h1>
-          <p class="text-xs text-secondary mt-0.5">
-            Manage and execute automated API test cases and expected status assertions.
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-3">
-          <select
-            [ngModel]="selectedProjectId()"
-            (ngModelChange)="selectProject($event)"
-            class="px-3 py-2 text-xs font-semibold bg-surface border border-app rounded-xl text-main"
-          >
-            @for (proj of projects(); track proj.id) {
-              <option [value]="proj.id">{{ proj.name }}</option>
-            }
-          </select>
-
-          <select
-            [ngModel]="selectedApiId()"
-            (ngModelChange)="selectApi($event)"
-            class="px-3 py-2 text-xs font-semibold bg-surface border border-app rounded-xl text-main"
-          >
-            @if (apis().length === 0) {
-              <option [ngValue]="null">No APIs in project</option>
-            }
-            @for (api of apis(); track api.id) {
-              <option [value]="api.id">{{ api.method }} - {{ api.name }}</option>
-            }
-          </select>
-
-          @if (currentRole()) {
-            <span class="text-[10px] font-bold uppercase px-2 py-1 rounded-lg bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
-              {{ currentRole() }}
-            </span>
-          }
-
-          @if (selectedApiId() && testCases().length > 0) {
-            <button
-              type="button"
-              [disabled]="isRunning()"
-              (click)="runAllTests()"
-              class="px-4 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 disabled:opacity-60 text-white text-xs font-semibold rounded-xl shadow-sm cursor-pointer"
-            >
-              {{ isRunning() ? 'Running...' : '▶ Run All Tests' }}
-            </button>
-          }
-        </div>
-      </div>
-
-      @if (statusMessage() || errorMessage()) {
-        <div
-          class="px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between"
-          [ngClass]="
-            errorMessage()
-              ? 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'
-              : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-          "
+    <div class="h-full flex flex-col bg-app overflow-y-auto">
+      <app-page-header
+        title="Test Cases"
+        subtitle="Manage and execute automated API test suites and status assertions."
+        icon="✓"
+        [badge]="headerBadge()"
+        [breadcrumbs]="breadcrumbs"
+      >
+        <select
+          [ngModel]="selectedProjectId()"
+          (ngModelChange)="onMobileProjectChange($event)"
+          aria-label="Select active project"
+          class="input-aura sm:hidden px-3 py-2 text-xs font-semibold max-w-[180px]"
         >
-          <span>{{ errorMessage() ? '✕ ' + errorMessage() : '✓ ' + statusMessage() }}</span>
-          <button type="button" (click)="statusMessage.set(null); errorMessage.set(null)" class="cursor-pointer">
-            Dismiss
-          </button>
-        </div>
-      }
+          @for (proj of projects(); track proj.id) {
+            <option [value]="proj.id">{{ proj.name }}</option>
+          }
+        </select>
 
-      @if (canEdit() && selectedApiId()) {
-        <div class="bg-surface border border-app rounded-2xl p-4 flex flex-wrap items-center gap-3">
-          <input
-            type="text"
-            [ngModel]="newName()"
-            (ngModelChange)="newName.set($event)"
-            placeholder="New test case name..."
-            class="flex-1 min-w-[200px] px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
-          />
-          <input
-            type="number"
-            [ngModel]="newStatus()"
-            (ngModelChange)="newStatus.set($event)"
-            placeholder="Expected Status (200)"
-            class="w-36 px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"
-          />
+        @if (selectedApiId() && testCases().length > 0) {
           <button
             type="button"
-            (click)="createTestCase()"
-            class="px-4 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 text-white text-xs font-semibold rounded-xl cursor-pointer"
+            [disabled]="isRunning()"
+            (click)="runAllTests()"
+            class="btn-bhagwa px-4 py-2 text-xs rounded-xl shadow-sm cursor-pointer"
           >
-            + Add Test Case
+            {{ isRunning() ? 'Running...' : '▶ Run All Tests' }}
           </button>
-        </div>
-      }
+        }
+      </app-page-header>
 
-      @if (!selectedApiId()) {
-        <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
-          Create a folder and API first to manage its test cases.
-        </div>
-      } @else if (testCases().length === 0) {
-        <div class="bg-surface border border-app rounded-2xl p-10 text-center text-xs text-muted">
-          No test cases for this API yet.
-        </div>
-      } @else {
-        <div class="bg-surface border border-app rounded-2xl overflow-hidden divide-y divide-subtle">
-          @for (tc of testCases(); track tc.id) {
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-surface-hover">
-              <div class="flex items-center gap-3">
-                @if (canEdit()) {
-                  <input
-                    type="checkbox"
-                    [checked]="tc.enabled"
-                    (change)="toggleEnabled(tc)"
-                    class="rounded cursor-pointer"
-                  />
-                }
-                <div>
-                  <p class="text-xs font-bold text-main" [class.opacity-50]="!tc.enabled">{{ tc.name }}</p>
-                  @if (tc.expectedStatus) {
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                      Expected {{ tc.expectedStatus }}
-                    </span>
-                  }
-                </div>
-              </div>
-              @if (canEdit()) {
-                <button
-                  type="button"
-                  (click)="deleteTestCase(tc.id)"
-                  class="px-2.5 py-1 text-xs font-semibold bg-rose-500/10 border border-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer"
+      <app-status-banner
+        [successMessage]="statusMessage()"
+        [errorMessage]="errorMessage()"
+        (dismiss)="statusMessage.set(null); errorMessage.set(null)"
+      ></app-status-banner>
+
+      <div class="p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5">
+        <!-- API Selector Bar -->
+        @if (apis().length > 0) {
+          <div class="bg-surface border border-app rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted shrink-0">Target API</span>
+              @if (selectedApi(); as api) {
+                <span
+                  class="text-[10px] font-bold px-2 py-0.5 rounded border shrink-0"
+                  [ngClass]="methodClass(api.method)"
                 >
-                  Delete
-                </button>
+                  {{ api.method }}
+                </span>
               }
-            </div>
-          }
-        </div>
-      }
-
-      <!-- Test Suite Run Results -->
-      @if (runReport()) {
-        @let report = runReport()!;
-        <div class="bg-surface border border-app rounded-2xl p-5 space-y-4">
-          <div class="flex items-center justify-between border-b border-subtle pb-3">
-            <div class="flex items-center gap-3 text-xs">
-              <span
-                class="px-2.5 py-1 rounded-lg border font-bold"
-                [ngClass]="
-                  report.failedTests === 0
-                    ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                    : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
-                "
+              <select
+                [ngModel]="selectedApiId()"
+                (ngModelChange)="selectApi($event)"
+                aria-label="Select target API endpoint"
+                class="input-aura px-3 py-2 text-xs font-semibold max-w-md flex-1 min-w-[200px]"
               >
-                {{ report.passedTests }}/{{ report.totalTests }} Passed
-              </span>
-              <span class="text-muted">Total Time: <strong class="text-main">{{ report.totalDurationMs }} ms</strong></span>
+                @for (api of apis(); track api.id) {
+                  <option [value]="api.id">{{ api.method }} — {{ api.name }}</option>
+                }
+              </select>
+            </div>
+            @if (selectedApi(); as api) {
+              <p class="text-[11px] font-mono text-muted truncate max-w-md">{{ api.url }}</p>
+            }
+          </div>
+        }
+
+        @if (canEdit() && selectedApiId()) {
+          <div class="bg-surface border border-app rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <input
+              type="text"
+              [ngModel]="newName()"
+              (ngModelChange)="newName.set($event)"
+              (keydown.enter)="createTestCase()"
+              placeholder="New test case name (e.g. Returns 200 with valid token)..."
+              class="input-aura flex-1 min-w-[200px] px-3.5 py-2 text-xs"
+            />
+            <div class="flex items-center gap-2">
+              <input
+                type="number"
+                [ngModel]="newStatus()"
+                (ngModelChange)="newStatus.set(+$event || 200)"
+                placeholder="Expected Status"
+                aria-label="Expected HTTP status code"
+                class="input-aura w-28 px-3 py-2 text-xs font-mono"
+              />
+              <button
+                type="button"
+                [disabled]="!newName().trim()"
+                (click)="createTestCase()"
+                class="btn-bhagwa px-4 py-2 text-xs rounded-xl cursor-pointer shrink-0"
+              >
+                + Add Test Case
+              </button>
             </div>
           </div>
+        }
 
-          <div class="space-y-2">
-            @for (r of report.results; track r.testCaseId) {
-              <div class="p-3 rounded-xl border border-app bg-app text-xs space-y-1">
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <span
-                      class="text-[10px] font-bold px-2 py-0.5 rounded border"
-                      [ngClass]="
-                        r.passed
-                          ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                          : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
-                      "
-                    >
-                      {{ r.passed ? 'PASS' : 'FAIL' }}
-                    </span>
-                    <span class="font-bold text-main">{{ r.testCaseName }}</span>
-                  </div>
-                  <div class="flex items-center gap-3 text-muted">
-                    <span>HTTP {{ r.actualStatus ?? '-' }} (expected {{ r.expectedStatus ?? '-' }})</span>
-                    <span>{{ r.durationMs }} ms</span>
+        @if (isLoadingApis()) {
+          <div class="bg-surface border border-app rounded-2xl p-8 text-center text-xs text-muted">
+            Loading project APIs...
+          </div>
+        } @else if (!selectedApiId()) {
+          <app-empty-state
+            icon="⬡"
+            title="No APIs in this project yet"
+            message="Create a folder and add at least one HTTP endpoint before writing automated test cases."
+            actionLabel="Open Folders & APIs →"
+            actionRoute="/collections"
+          ></app-empty-state>
+        } @else if (testCases().length === 0) {
+          <app-empty-state
+            icon="✓"
+            title="No test cases yet"
+            message="Add an expected status assertion above to verify this endpoint automatically."
+          ></app-empty-state>
+        } @else {
+          <div class="bg-surface border border-app rounded-2xl overflow-hidden divide-y divide-subtle">
+            @for (tc of testCases(); track tc.id) {
+              <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-surface-hover transition-colors">
+                <div class="flex items-center gap-3 min-w-0">
+                  @if (canEdit()) {
+                    <input
+                      type="checkbox"
+                      [checked]="tc.enabled"
+                      (change)="toggleEnabled(tc)"
+                      class="w-4 h-4 rounded cursor-pointer shrink-0"
+                      [attr.aria-label]="'Toggle test case ' + tc.name"
+                    />
+                  }
+                  <div class="min-w-0 space-y-1">
+                    <p class="text-xs font-bold text-main truncate" [class.opacity-50]="!tc.enabled">
+                      {{ tc.name }}
+                    </p>
+                    @if (tc.expectedStatus) {
+                      <span
+                        class="inline-block text-[10px] font-bold px-2 py-0.5 rounded border"
+                        [ngClass]="statusClass(tc.expectedStatus)"
+                      >
+                        Expected HTTP {{ tc.expectedStatus }}
+                      </span>
+                    }
                   </div>
                 </div>
-                @for (err of r.assertionErrors; track $index) {
-                  <p class="text-[11px] font-mono text-rose-600 dark:text-rose-400">✕ {{ err }}</p>
+                @if (canEdit()) {
+                  <button
+                    type="button"
+                    (click)="deleteTestCase(tc.id)"
+                    class="px-2.5 py-1 text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 rounded-lg text-rose-600 dark:text-rose-400 cursor-pointer shrink-0"
+                  >
+                    Delete
+                  </button>
                 }
               </div>
             }
           </div>
-        </div>
-      }
+        }
+
+        <!-- Test Suite Run Results -->
+        @if (runReport(); as report) {
+          <div class="bg-surface border border-app rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
+              <div class="flex items-center gap-3 text-xs">
+                <span
+                  class="px-2.5 py-1 rounded-lg border font-bold"
+                  [ngClass]="
+                    report.failedTests === 0
+                      ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                      : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
+                  "
+                >
+                  {{ report.passedTests }}/{{ report.totalTests }} Passed
+                </span>
+                <span class="text-muted">
+                  Total Time: <strong class="text-main font-mono">{{ report.totalDurationMs }} ms</strong>
+                </span>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              @for (r of report.results; track r.testCaseId) {
+                <div class="p-3.5 rounded-xl border border-app bg-app text-xs space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span
+                        class="text-[10px] font-bold px-2 py-0.5 rounded border shrink-0"
+                        [ngClass]="
+                          r.passed
+                            ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                            : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
+                        "
+                      >
+                        {{ r.passed ? 'PASS' : 'FAIL' }}
+                      </span>
+                      <span class="font-bold text-main truncate">{{ r.testCaseName }}</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-muted shrink-0">
+                      <span
+                        class="text-[10px] font-bold px-2 py-0.5 rounded border"
+                        [ngClass]="statusClass(r.actualStatus)"
+                      >
+                        HTTP {{ r.actualStatus ?? '-' }}
+                      </span>
+                      <span class="text-[11px]">(expected {{ r.expectedStatus ?? '-' }})</span>
+                      <span class="font-mono">{{ r.durationMs }} ms</span>
+                    </div>
+                  </div>
+                  @for (err of r.assertionErrors; track $index) {
+                    <p class="text-[11px] font-mono text-rose-600 dark:text-rose-400">✕ {{ err }}</p>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
     </div>
   `,
 })
@@ -211,12 +253,21 @@ export class TestCasesPageComponent implements OnInit {
   private readonly workspaceService = inject(WorkspaceService);
   private readonly authService = inject(AuthService);
 
+  private projectLoadSeq = 0;
+
+  readonly breadcrumbs: BreadcrumbItem[] = [
+    { label: 'Platform', route: '/workspace' },
+    { label: 'Quality' },
+    { label: 'Test Cases' },
+  ];
+
   readonly projects = signal<ProjectDto[]>([]);
   readonly selectedProjectId = signal<string | null>(null);
   readonly currentRole = signal<ProjectMemberRole | null>(null);
   readonly apis = signal<ApiEndpointDto[]>([]);
   readonly selectedApiId = signal<string | null>(null);
   readonly testCases = signal<TestCaseDto[]>([]);
+  readonly isLoadingApis = signal<boolean>(false);
 
   readonly newName = signal<string>('');
   readonly newStatus = signal<number>(200);
@@ -225,10 +276,39 @@ export class TestCasesPageComponent implements OnInit {
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
+  readonly methodClass = methodBadgeClass;
+  readonly statusClass = statusBadgeClass;
+
+  readonly selectedApi = computed(() => {
+    const id = this.selectedApiId();
+    return this.apis().find((a) => a.id === id) ?? null;
+  });
+
+  readonly activeProjectName = computed(() => {
+    const id = this.selectedProjectId();
+    return this.projects().find((p) => p.id === id)?.name ?? null;
+  });
+
+  readonly headerBadge = computed(() => {
+    const role = this.currentRole();
+    const project = this.activeProjectName();
+    if (project && role) return `${project} · ${role}`;
+    return role ?? project ?? null;
+  });
+
   readonly canEdit = computed(() => {
     const r = this.currentRole();
     return r === 'OWNER' || r === 'EDITOR' || r === 'MEMBER' || this.authService.isSuperAdmin();
   });
+
+  constructor() {
+    effect(() => {
+      const globalId = this.workspaceService.activeProjectId();
+      if (globalId && globalId !== this.selectedProjectId()) {
+        this.selectProject(globalId);
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.workspaceService.getMyProjects().subscribe({
@@ -236,41 +316,58 @@ export class TestCasesPageComponent implements OnInit {
         this.projects.set(list);
         const preferred = this.workspaceService.activeProjectId();
         const target = list.find((p) => p.id === preferred)?.id ?? list[0]?.id ?? null;
-        if (target) this.selectProject(target);
+        if (target && target !== this.selectedProjectId()) {
+          this.selectProject(target);
+        }
       },
+      error: (err) => this.errorMessage.set(err?.error?.message || 'Failed to load projects'),
     });
   }
 
+  onMobileProjectChange(projectId: string): void {
+    if (projectId) this.workspaceService.activeProjectId.set(projectId);
+  }
+
   selectProject(projectId: string): void {
+    const seq = ++this.projectLoadSeq;
     this.selectedProjectId.set(projectId);
-    this.workspaceService.activeProjectId.set(projectId);
+    if (this.workspaceService.activeProjectId() !== projectId) {
+      this.workspaceService.activeProjectId.set(projectId);
+    }
     this.apis.set([]);
     this.selectedApiId.set(null);
     this.testCases.set([]);
     this.runReport.set(null);
+    this.currentRole.set(null);
+    this.isLoadingApis.set(true);
 
     const userId = this.authService.currentUser()?.id;
     if (userId) {
       this.workspaceService.getProjectMembers(projectId).subscribe({
         next: (members) => {
+          if (seq !== this.projectLoadSeq) return;
           const me = members.find((m) => m.userId === userId);
           this.currentRole.set(me ? me.role : null);
+        },
+        error: () => {
+          if (seq === this.projectLoadSeq) this.currentRole.set(null);
         },
       });
     }
 
-    this.workspaceService.getFolders(projectId).subscribe({
-      next: (folders) => {
-        folders.forEach((f) => {
-          this.workspaceService.getApisByFolder(f.id).subscribe({
-            next: (folderApis) => {
-              this.apis.update((prev) => [...prev, ...folderApis]);
-              if (!this.selectedApiId() && folderApis.length > 0) {
-                this.selectApi(folderApis[0].id);
-              }
-            },
-          });
-        });
+    this.workspaceService.getApisByProject(projectId).subscribe({
+      next: (projectApis) => {
+        if (seq !== this.projectLoadSeq) return;
+        this.apis.set(projectApis);
+        this.isLoadingApis.set(false);
+        if (projectApis.length > 0) {
+          this.selectApi(projectApis[0].id);
+        }
+      },
+      error: () => {
+        if (seq !== this.projectLoadSeq) return;
+        this.apis.set([]);
+        this.isLoadingApis.set(false);
       },
     });
   }
@@ -284,6 +381,7 @@ export class TestCasesPageComponent implements OnInit {
     }
     this.workspaceService.getTestCases(apiId).subscribe({
       next: (list) => this.testCases.set(list),
+      error: () => this.testCases.set([]),
     });
   }
 
@@ -291,6 +389,7 @@ export class TestCasesPageComponent implements OnInit {
     const apiId = this.selectedApiId();
     if (!apiId) return;
     this.isRunning.set(true);
+    this.errorMessage.set(null);
     this.workspaceService.runApiTests(apiId).subscribe({
       next: (report) => {
         this.runReport.set(report);

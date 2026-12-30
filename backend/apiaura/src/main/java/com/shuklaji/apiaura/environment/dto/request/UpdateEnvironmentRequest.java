@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.List;
 import java.util.Map;
 
 @Getter
@@ -17,6 +18,8 @@ public class UpdateEnvironmentRequest {
     private String description;
 
     private Map<String, Object> variables;
+
+    private List<String> disabledVariables;
 
     private Boolean isDefault;
 }

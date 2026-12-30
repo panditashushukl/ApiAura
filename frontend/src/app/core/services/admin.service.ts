@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, map } from 'rxjs';
+import { Observable, map, tap } from 'rxjs';
 import { environment } from '../../../environments/environment.development';
+import { ApiCacheService, CACHE_POLICIES } from '../data/api-cache.service';
 import { ApiResponse } from '../models/auth.models';
 import {
   AddOrganizationMemberPayload,
@@ -28,14 +29,43 @@ import {
 })
 export class AdminService {
   private readonly http = inject(HttpClient);
+  private readonly apiCache = inject(ApiCacheService);
   private readonly baseUrl = environment.apiBaseUrl;
 
   // --- Users CRUD ---
 
-  getUsers(): Observable<AdminUser[]> {
+  getUsers(forceRefresh = false): Observable<AdminUser[]> {
+    return this.apiCache.fetch(
+      'admin:users',
+      () =>
+        this.http
+          .get<ApiResponse<AdminUser[]>>(`${this.baseUrl}/users`, { withCredentials: true })
+          .pipe(map((res) => res.data || [])),
+      CACHE_POLICIES.OPERATIONAL,
+      { forceRefresh },
+    );
+  }
+
+  getUsersPaged(query?: {
+    organizationId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    size?: number;
+  }): Observable<PageResponse<AdminUser>> {
+    const params: Record<string, string> = {};
+    if (query?.organizationId) params['organizationId'] = query.organizationId;
+    if (query?.status) params['status'] = query.status;
+    if (query?.search) params['search'] = query.search;
+    if (query?.page !== undefined) params['page'] = String(query.page);
+    if (query?.size !== undefined) params['size'] = String(query.size);
+
     return this.http
-      .get<ApiResponse<AdminUser[]>>(`${this.baseUrl}/users`, { withCredentials: true })
-      .pipe(map((res) => res.data || []));
+      .get<ApiResponse<PageResponse<AdminUser>>>(`${this.baseUrl}/users/paged`, {
+        params,
+        withCredentials: true,
+      })
+      .pipe(map((res) => res.data));
   }
 
   getUserById(userId: string): Observable<AdminUser> {
@@ -47,7 +77,10 @@ export class AdminService {
   createUser(payload: CreateUserPayload): Observable<AdminUser> {
     return this.http
       .post<ApiResponse<AdminUser>>(`${this.baseUrl}/users`, payload, { withCredentials: true })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:users')),
+      );
   }
 
   updateUser(userId: string, payload: UpdateUserPayload): Observable<AdminUser> {
@@ -55,7 +88,10 @@ export class AdminService {
       .patch<ApiResponse<AdminUser>>(`${this.baseUrl}/users/${userId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:users')),
+      );
   }
 
   updateUserStatus(userId: string, status: string): Observable<AdminUser> {
@@ -68,13 +104,19 @@ export class AdminService {
           withCredentials: true,
         },
       )
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:users')),
+      );
   }
 
   deleteUser(userId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/users/${userId}`, { withCredentials: true })
-      .pipe(map(() => void 0));
+      .pipe(
+        map(() => void 0),
+        tap(() => this.apiCache.invalidateByPrefix('admin:users')),
+      );
   }
 
   getUserRoles(userId: string): Observable<AdminRole[]> {
@@ -123,10 +165,16 @@ export class AdminService {
 
   // --- Roles CRUD ---
 
-  getRoles(): Observable<AdminRole[]> {
-    return this.http
-      .get<ApiResponse<AdminRole[]>>(`${this.baseUrl}/roles`, { withCredentials: true })
-      .pipe(map((res) => res.data || []));
+  getRoles(forceRefresh = false): Observable<AdminRole[]> {
+    return this.apiCache.fetch(
+      'admin:roles',
+      () =>
+        this.http
+          .get<ApiResponse<AdminRole[]>>(`${this.baseUrl}/roles`, { withCredentials: true })
+          .pipe(map((res) => res.data || [])),
+      CACHE_POLICIES.LIST,
+      { forceRefresh },
+    );
   }
 
   getRoleById(roleId: string): Observable<AdminRole> {
@@ -138,7 +186,10 @@ export class AdminService {
   createRole(payload: CreateRolePayload): Observable<AdminRole> {
     return this.http
       .post<ApiResponse<AdminRole>>(`${this.baseUrl}/roles`, payload, { withCredentials: true })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:roles')),
+      );
   }
 
   updateRole(roleId: string, payload: UpdateRolePayload): Observable<AdminRole> {
@@ -146,13 +197,19 @@ export class AdminService {
       .patch<ApiResponse<AdminRole>>(`${this.baseUrl}/roles/${roleId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:roles')),
+      );
   }
 
   deleteRole(roleId: string): Observable<void> {
     return this.http
       .delete<ApiResponse<void>>(`${this.baseUrl}/roles/${roleId}`, { withCredentials: true })
-      .pipe(map(() => void 0));
+      .pipe(
+        map(() => void 0),
+        tap(() => this.apiCache.invalidateByPrefix('admin:roles')),
+      );
   }
 
   getRolePermissions(roleId: string): Observable<AdminPermission[]> {
@@ -183,12 +240,18 @@ export class AdminService {
 
   // --- Permissions CRUD ---
 
-  getPermissions(): Observable<AdminPermission[]> {
-    return this.http
-      .get<ApiResponse<AdminPermission[]>>(`${this.baseUrl}/permissions`, {
-        withCredentials: true,
-      })
-      .pipe(map((res) => res.data || []));
+  getPermissions(forceRefresh = false): Observable<AdminPermission[]> {
+    return this.apiCache.fetch(
+      'admin:permissions',
+      () =>
+        this.http
+          .get<ApiResponse<AdminPermission[]>>(`${this.baseUrl}/permissions`, {
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data || [])),
+      CACHE_POLICIES.CATALOG,
+      { forceRefresh },
+    );
   }
 
   createPermission(payload: CreatePermissionPayload): Observable<AdminPermission> {
@@ -196,7 +259,10 @@ export class AdminService {
       .post<ApiResponse<AdminPermission>>(`${this.baseUrl}/permissions`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:permissions')),
+      );
   }
 
   deletePermission(permissionId: string): Observable<void> {
@@ -204,16 +270,22 @@ export class AdminService {
       .delete<ApiResponse<void>>(`${this.baseUrl}/permissions/${permissionId}`, {
         withCredentials: true,
       })
-      .pipe(map(() => void 0));
+      .pipe(
+        map(() => void 0),
+        tap(() => this.apiCache.invalidateByPrefix('admin:permissions')),
+      );
   }
 
   // --- Organizations CRUD ---
 
-  getOrganizations(query?: {
-    all?: boolean;
-    status?: OrganizationStatus;
-    search?: string;
-  }): Observable<AdminOrganization[]> {
+  getOrganizations(
+    query?: {
+      all?: boolean;
+      status?: OrganizationStatus;
+      search?: string;
+    },
+    forceRefresh = false,
+  ): Observable<AdminOrganization[]> {
     const params: Record<string, string> = {};
     if (query?.all !== undefined) {
       params['all'] = String(query.all);
@@ -224,12 +296,19 @@ export class AdminService {
     if (query?.search) {
       params['search'] = query.search;
     }
-    return this.http
-      .get<ApiResponse<AdminOrganization[]>>(`${this.baseUrl}/organizations`, {
-        params,
-        withCredentials: true,
-      })
-      .pipe(map((res) => res.data || []));
+    const cacheKey = `admin:orgs:${query?.all ?? ''}:${query?.status ?? ''}:${query?.search ?? ''}`;
+    return this.apiCache.fetch(
+      cacheKey,
+      () =>
+        this.http
+          .get<ApiResponse<AdminOrganization[]>>(`${this.baseUrl}/organizations`, {
+            params,
+            withCredentials: true,
+          })
+          .pipe(map((res) => res.data || [])),
+      CACHE_POLICIES.LIST,
+      { forceRefresh },
+    );
   }
 
   getAllOrganizations(): Observable<AdminOrganization[]> {
@@ -291,7 +370,10 @@ export class AdminService {
       .post<ApiResponse<AdminOrganization>>(`${this.baseUrl}/organizations`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:orgs')),
+      );
   }
 
   updateOrganization(
@@ -302,7 +384,10 @@ export class AdminService {
       .patch<ApiResponse<AdminOrganization>>(`${this.baseUrl}/organizations/${orgId}`, payload, {
         withCredentials: true,
       })
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:orgs')),
+      );
   }
 
   updateOrganizationStatus(
@@ -318,7 +403,10 @@ export class AdminService {
           withCredentials: true,
         },
       )
-      .pipe(map((res) => res.data));
+      .pipe(
+        map((res) => res.data),
+        tap(() => this.apiCache.invalidateByPrefix('admin:orgs')),
+      );
   }
 
   deleteOrganization(orgId: string): Observable<void> {
@@ -326,7 +414,10 @@ export class AdminService {
       .delete<ApiResponse<void>>(`${this.baseUrl}/organizations/${orgId}`, {
         withCredentials: true,
       })
-      .pipe(map(() => void 0));
+      .pipe(
+        map(() => void 0),
+        tap(() => this.apiCache.invalidateByPrefix('admin:orgs')),
+      );
   }
 
   // --- Organization Members CRUD ---

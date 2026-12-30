@@ -1,11 +1,12 @@
 import { Component, computed, input, model, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { BreadcrumbItem, PageHeaderComponent } from '../../shared/ui/page-header.component';
 import { AdminSlice } from './shared/admin-resource-helper';
 
 @Component({
   selector: 'app-admin-layout',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, PageHeaderComponent],
   templateUrl: './admin-layout.component.html',
   styles: [
     `
@@ -42,6 +43,12 @@ export class AdminLayoutComponent {
   readonly refresh = output<void>();
   readonly createAction = output<void>();
   readonly dismissAlert = output<'feedback' | 'error'>();
+
+  readonly breadcrumbs: BreadcrumbItem[] = [
+    { label: 'Platform', route: '/workspace' },
+    { label: 'Governance' },
+    { label: 'Admin Console' },
+  ];
 
   readonly searchPlaceholder = computed(() => {
     switch (this.activeSlice()) {

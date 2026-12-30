@@ -40,10 +40,10 @@
       </div>
     }
 
-    <div class="flex-1 flex overflow-hidden">
+    <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
       <!-- Left Collections / History Panel -->
       @if (!collectionsCollapsed()) {
-        <section class="w-72 border-r border-app bg-surface flex flex-col shrink-0 overflow-hidden">
+        <section class="w-full md:w-72 max-h-64 md:max-h-none border-b md:border-b-0 md:border-r border-app bg-surface flex flex-col shrink-0 overflow-hidden">
           <!-- Environment Header (Project switcher is in TopBar) -->
           <div class="p-3 border-b border-app space-y-2">
             <div class="flex items-center justify-between gap-2">
@@ -55,9 +55,17 @@
                   </span>
                 }
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-1.5">
                 @if (selectedProjectId()) {
-                  <button type="button" (click)="openEnvModal()" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">
+                  <button
+                    type="button"
+                    (click)="openQuickEnvDrawer()"
+                    class="env-var-chip-resolved px-2 py-0.5 rounded-md text-[10px] font-bold font-mono cursor-pointer transition-colors"
+                    title="Inspect, edit, and add variables for the active environment"
+                  >
+                    {{ '{{' + activeEnvVarCount() + '}}' }}
+                  </button>
+                  <button type="button" (click)="openEnvModal()" class="text-[11px] font-semibold text-bhagwa hover:underline cursor-pointer">
                     {{ canEditProject() ? 'Manage' : 'View' }}
                   </button>
                 }
@@ -97,8 +105,38 @@
               </button>
             </div>
 
-            @if (leftPanelMode() === 'collections' && selectedProjectId() && canEditProject()) {
-              <button type="button" (click)="showNewFolderInput.set(!showNewFolderInput())" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">+ Folder</button>
+            @if (leftPanelMode() === 'collections' && selectedProjectId()) {
+              <div class="flex items-center gap-1 shrink-0">
+                @if (canEditProject()) {
+                  <button
+                    type="button"
+                    id="wb-import-collection-btn"
+                    (click)="showImportModal.set(true)"
+                    class="btn-secondary h-6 w-6 rounded-md flex items-center justify-center cursor-pointer"
+                    title="Import Postman / OpenAPI Collection"
+                    aria-label="Import collection"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                  </button>
+                }
+                <button
+                  type="button"
+                  id="wb-export-collection-btn"
+                  (click)="exportActiveCollection()"
+                  class="btn-secondary h-6 w-6 rounded-md flex items-center justify-center cursor-pointer"
+                  title="Export Collection as Postman JSON"
+                  aria-label="Export collection"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                </button>
+                @if (canEditProject()) {
+                  <button type="button" (click)="showNewFolderInput.set(!showNewFolderInput())" class="text-[11px] font-semibold text-bhagwa hover:underline cursor-pointer pl-1">+ Folder</button>
+                }
+              </div>
             } @else if (leftPanelMode() === 'history' && canEditProject() && executionLogs().length > 0) {
               <button type="button" (click)="clearHistory()" class="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">Clear</button>
             }
@@ -196,7 +234,7 @@
 
       <!-- Main Request & Response Workbench -->
       <section
-        [ngClass]="isFullScreen() ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-app' : 'flex-1 flex flex-col overflow-hidden bg-app'"
+        [ngClass]="isFullScreen() ? 'fixed inset-0 z-40 flex flex-col overflow-hidden bg-app' : 'flex-1 min-w-0 flex flex-col overflow-hidden bg-app'"
       >
         <!-- Multi-Tab Request Bar -->
         <div class="bg-subtle border-b border-app px-2 pt-1.5 flex items-center gap-1 overflow-x-auto shrink-0">
@@ -240,62 +278,108 @@
 
         <!-- Request Header & URL Bar -->
         <div class="p-4 bg-surface border-b border-app space-y-2.5 shrink-0">
-          <div class="flex items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
               [ngModel]="requestName()"
               (ngModelChange)="requestName.set($event); markDirty()"
               [readonly]="selectedApi() && !canEditProject()"
               placeholder="Request Name"
-              class="text-sm font-bold text-main bg-transparent border-b border-transparent focus:border-bhagwa-600 focus:outline-none px-1 py-0.5 w-72"
+              class="input-aura text-sm font-bold px-2.5 py-1 w-full sm:w-72 max-w-full"
             />
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5 shrink-0">
+              @if (selectedProjectId()) {
+                <button
+                  type="button"
+                  id="wb-env-quick-btn"
+                  (click)="openQuickEnvDrawer()"
+                  class="env-var-chip-resolved h-8 px-2.5 rounded-xl flex items-center gap-1.5 text-[11px] font-bold font-mono cursor-pointer transition-colors"
+                  [title]="activeEnvironment() ? 'Environment Variables: ' + activeEnvironment()!.name : 'View / Create Environment Variables'"
+                  aria-label="Inspect and edit environment variables"
+                >
+                  <span>{{ '{{}}' }}</span>
+                  <span>{{ activeEnvVarCount() }}</span>
+                </button>
+              }
               @if (selectedApi() && authService.isAdmin()) {
                 <button
                   type="button"
                   (click)="openApiAuditHistory()"
-                  class="px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
-                  title="View API Change History"
+                  class="btn-secondary h-8 w-8 rounded-xl flex items-center justify-center cursor-pointer"
+                  title="Change Log"
+                  aria-label="View API Change History"
                 >
-                  Change Log
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
                 </button>
               }
               <button
                 type="button"
                 (click)="showCodeModal.set(true)"
-                class="px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-mono font-semibold rounded-xl transition-all cursor-pointer"
-                title="Generate cURL / fetch / Java snippet"
+                class="btn-secondary h-8 w-8 rounded-xl flex items-center justify-center cursor-pointer"
+                title="Generate Code Snippet (cURL / fetch / Java)"
+                aria-label="Generate code snippet"
               >
-                &lt;/&gt; Code
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                </svg>
               </button>
               @if (canEditProject()) {
                 <button
                   type="button"
                   (click)="saveCurrentApi()"
-                  class="px-3.5 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                  class="relative btn-secondary h-8 w-8 rounded-xl flex items-center justify-center cursor-pointer"
+                  [title]="selectedApi() ? (activeTabDirty() ? 'Save changes' : 'Saved') : 'Save As...'"
+                  [attr.aria-label]="selectedApi() ? 'Save API' : 'Save API As'"
                 >
-                  {{ selectedApi() ? 'Save' : 'Save As...' }}
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                  </svg>
+                  @if (activeTabDirty()) {
+                    <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-bhagwa-500 ring-2 ring-surface" title="Unsaved changes"></span>
+                  }
                 </button>
               } @else if (currentProjectRole() === 'VIEWER') {
-                <span class="text-[11px] font-semibold text-muted px-2.5 py-1 rounded-lg bg-subtle border border-app">Read-Only (Viewer)</span>
+                <span class="text-[11px] font-semibold text-muted px-2 py-1 rounded-lg bg-subtle border border-app" title="Read-Only (Viewer)">
+                  <svg class="w-3.5 h-3.5 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  </svg>
+                </span>
               }
               <button
                 type="button"
                 (click)="showAiCopilot.set(!showAiCopilot())"
                 id="workbench-ai-copilot-btn"
-                class="px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer"
+                class="h-8 w-8 rounded-xl border flex items-center justify-center transition-all cursor-pointer"
                 [ngClass]="showAiCopilot() ? 'bg-bhagwa-600 text-white border-bhagwa-600' : 'bg-bhagwa-500/10 text-bhagwa border-bhagwa-500/25 hover:bg-bhagwa-500/20'"
-                title="Toggle AI Copilot Drawer"
+                title="AI Copilot"
+                aria-label="Toggle AI Copilot Drawer"
+                [attr.aria-pressed]="showAiCopilot()"
               >
-                ✦ AI Copilot
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                </svg>
               </button>
               <button
                 type="button"
                 (click)="toggleFullScreen()"
                 id="workbench-fullscreen-btn"
-                class="flex items-center gap-1.5 px-3 py-1.5 bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                class="btn-secondary h-8 w-8 rounded-xl flex items-center justify-center cursor-pointer"
+                [title]="isFullScreen() ? 'Exit Full Screen' : 'Full Screen'"
+                [attr.aria-label]="isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen'"
+                [attr.aria-pressed]="isFullScreen()"
               >
-                {{ isFullScreen() ? 'Exit Full Screen' : 'Full Screen' }}
+                @if (isFullScreen()) {
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 9L4 4m0 0v4m0-4h4m7 5l5-5m0 0v4m0-4h-4M9 15l-5 5m0 0v-4m0 4h4m7-5l5 5m0 0v-4m0 4h-4" />
+                  </svg>
+                } @else {
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 4h-4m4 0l-5-5" />
+                  </svg>
+                }
               </button>
             </div>
           </div>
@@ -304,309 +388,724 @@
             <select
               [ngModel]="method()"
               (ngModelChange)="method.set($event); markDirty()"
-              class="px-3 py-2.5 text-xs font-bold bg-subtle border border-app rounded-xl text-main focus:outline-none focus:border-bhagwa-600"
+              class="px-3 py-2.5 text-xs font-bold bg-subtle border border-app rounded-xl text-main focus:outline-none focus:border-bhagwa-600 shrink-0"
             >
               @for (m of httpMethods; track m) {
                 <option [value]="m">{{ m }}</option>
               }
             </select>
 
-            <input
-              type="text"
-              [ngModel]="url()"
-              (ngModelChange)="url.set($event); markDirty()"
-              (keyup.enter)="sendRequest()"
-              placeholder="http://localhost:8080/api/v1/... or https://api.example.com/..."
-              class="flex-1 px-3.5 py-2.5 text-xs font-mono bg-subtle border border-app rounded-xl text-main placeholder:text-muted focus:outline-none focus:border-bhagwa-600"
-            />
+            <app-env-url-input
+              [value]="url()"
+              [variables]="activeEnvVariables()"
+              [environmentName]="activeEnvironment()?.name ?? null"
+              [canEditEnv]="canEditProject()"
+              (valueChange)="url.set($event); markDirty()"
+              (submitEnter)="sendRequest()"
+              (quickAddVariable)="openInlineQuickAdd($event)"
+            ></app-env-url-input>
 
             <button
               type="button"
               [disabled]="isSending()"
               (click)="sendRequest()"
-              class="px-5 py-2.5 bg-bhagwa-600 hover:bg-bhagwa-700 disabled:opacity-60 text-white text-xs font-semibold rounded-xl shadow-sm transition-all cursor-pointer shrink-0"
+              class="btn-bhagwa px-5 py-2.5 text-xs rounded-xl shadow-sm cursor-pointer shrink-0"
             >
               {{ isSending() ? 'Sending...' : 'Send' }}
             </button>
           </div>
 
-          <!-- Detected {{variable}} Chips -->
+          <!-- Real-time Resolved URL Preview & Interactive Variable Chips -->
+          @if (resolvedUrlPreview(); as preview) {
+            <p class="text-[11px] font-mono text-muted truncate" [title]="preview">
+              <span class="env-var-highlight-resolved px-1 mr-1">→</span>{{ preview }}
+            </p>
+          }
+
           @if (detectedUrlVariables().length > 0) {
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="text-muted">Variables:</span>
+              <span class="text-muted font-medium">Vars:</span>
               @for (v of detectedUrlVariables(); track v.name) {
-                <span
-                  class="px-2 py-0.5 rounded-md font-mono border"
-                  [ngClass]="v.resolved !== null ? 'bg-bhagwa-500/10 text-bhagwa border-bhagwa-500/25' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'"
-                  [title]="v.resolved !== null ? 'Resolved value: ' + v.resolved : 'Not defined in active environment'"
-                >
-                  {{ '{{' + v.name + '}}' }} = {{ v.resolved ?? 'unresolved' }}
-                </span>
+                @if (v.resolved !== null) {
+                  <button
+                    type="button"
+                    (click)="openQuickEnvDrawer(v.name)"
+                    class="env-var-chip-resolved px-2 py-0.5 rounded-md font-mono cursor-pointer transition-colors"
+                    [title]="'Resolved in ' + (activeEnvironment()?.name || 'env') + ' (' + v.sources.join(', ') + ') — click to edit'"
+                  >
+                    {{ '{{' + v.name + '}}' }} = {{ v.resolved }}
+                  </button>
+                } @else {
+                  <span
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30"
+                    [title]="'Missing in active environment (' + v.sources.join(', ') + ')'"
+                  >
+                    @if (v.inactive) {
+                      <span>⚠ {{ '{{' + v.name + '}}' }} <span class="font-sans text-[10px] opacity-80">(inactive)</span></span>
+                      @if (canEditProject()) {
+                        <button
+                          type="button"
+                          (click)="enableEnvVariable(v.name)"
+                          class="ml-0.5 px-1.5 py-0 rounded bg-amber-500/20 hover:bg-amber-500/30 font-sans font-bold text-[10px] cursor-pointer"
+                        >
+                          Enable
+                        </button>
+                      }
+                    } @else {
+                      <span>⚠ {{ '{{' + v.name + '}}' }}</span>
+                      @if (canEditProject()) {
+                        <button
+                          type="button"
+                          (click)="openInlineQuickAdd(v.name)"
+                          class="ml-0.5 px-1.5 py-0 rounded bg-amber-500/20 hover:bg-amber-500/30 font-sans font-bold text-[10px] cursor-pointer"
+                        >
+                          + Add
+                        </button>
+                      }
+                    }
+                  </span>
+                }
               }
+            </div>
+          }
+
+          <!-- Inline Quick-Add Missing Variable Bar -->
+          @if (quickAddVarName(); as missingName) {
+            <div class="p-2.5 rounded-xl bg-subtle border border-app flex flex-wrap items-center gap-2 text-xs">
+              <span class="env-var-chip-resolved px-2 py-0.5 rounded font-mono font-bold shrink-0">
+                {{ '{{' + missingName + '}}' }}
+              </span>
+              @if (!activeEnvironment()) {
+                <input
+                  type="text"
+                  [ngModel]="quickAddEnvName()"
+                  (ngModelChange)="quickAddEnvName.set($event)"
+                  placeholder="New env name (e.g. Default)"
+                  aria-label="New environment name"
+                  class="input-aura w-36 px-2.5 py-1 text-xs bg-surface"
+                />
+              }
+              <input
+                type="text"
+                [ngModel]="quickAddVarValue()"
+                (ngModelChange)="quickAddVarValue.set($event)"
+                (keyup.enter)="submitInlineQuickAdd()"
+                [placeholder]="'Value for ' + missingName + '...'"
+                aria-label="Environment variable value"
+                autofocus
+                class="input-aura flex-1 min-w-[160px] px-2.5 py-1 text-xs font-mono bg-surface"
+              />
+              <button
+                type="button"
+                (click)="submitInlineQuickAdd()"
+                class="btn-bhagwa px-3 py-1 text-xs rounded-lg cursor-pointer shrink-0"
+              >
+                Save to Env
+              </button>
+              <button
+                type="button"
+                (click)="cancelInlineQuickAdd()"
+                class="btn-secondary px-2 py-1 text-xs rounded-lg cursor-pointer shrink-0"
+                aria-label="Cancel quick add variable"
+              >
+                ✕
+              </button>
             </div>
           }
         </div>
 
-        <!-- Split Pane: Request Config (Resizable) & Response Viewer -->
-        <div class="flex-1 flex flex-col overflow-hidden">
-          <!-- Request Tabs -->
-          <div class="bg-surface border-b border-app px-4 flex items-center gap-1 shrink-0">
-            @for (tab of ['params', 'auth', 'headers', 'body', 'scripts', 'tests']; track tab) {
-              <button
-                type="button"
-                (click)="activeRequestTab.set($any(tab))"
-                class="px-3 py-2 text-xs font-semibold border-b-2 transition-colors capitalize cursor-pointer"
-                [ngClass]="activeRequestTab() === tab ? 'border-bhagwa-600 text-bhagwa' : 'border-transparent text-secondary hover:text-main'"
-              >
-                {{ tab === 'tests' ? 'Test Cases' : tab }}
-              </button>
-            }
+        <!-- Full-Height Unified Icon-Driven Request & Response Panel -->
+        <div class="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <!-- Dynamic Icon Tabs (Params | Auth | Headers | Body | Scripts | Test Cases | Response) -->
+          <div
+            class="bg-surface border-b border-app px-2 sm:px-4 flex items-center gap-1 overflow-x-auto shrink-0"
+            role="tablist"
+            aria-label="Request and Response sections"
+          >
+            <!-- Query Parameters -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-params"
+              [attr.aria-selected]="activeRequestTab() === 'params'"
+              aria-label="Query Parameters"
+              title="Query Parameters"
+              (click)="activeRequestTab.set('params')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'params' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h10M4 18h7m8-6l2 2 4-4" />
+              </svg>
+              @if (activeParamCount() > 0) {
+                <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-full bg-bhagwa-500/15 text-bhagwa leading-none">
+                  {{ activeParamCount() }}
+                </span>
+              }
+            </button>
+
+            <!-- Authorization (dynamic lock icon) -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-auth"
+              [attr.aria-selected]="activeRequestTab() === 'auth'"
+              aria-label="Authorization"
+              [title]="hasAuthConfigured() ? 'Authorization (' + authType() + ')' : 'Authorization (None)'"
+              (click)="activeRequestTab.set('auth')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'auth' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              @if (hasAuthConfigured()) {
+                <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+              } @else {
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+                </svg>
+              }
+            </button>
+
+            <!-- Headers -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-headers"
+              [attr.aria-selected]="activeRequestTab() === 'headers'"
+              aria-label="HTTP Headers"
+              title="HTTP Headers"
+              (click)="activeRequestTab.set('headers')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'headers' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+              </svg>
+              @if (activeHeaderCount() > 0) {
+                <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-full bg-bhagwa-500/15 text-bhagwa leading-none">
+                  {{ activeHeaderCount() }}
+                </span>
+              }
+            </button>
+
+            <!-- Body -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-body"
+              [attr.aria-selected]="activeRequestTab() === 'body'"
+              aria-label="Request Body"
+              [title]="hasBodyContent() ? 'Request Body (has content)' : 'Request Body'"
+              (click)="activeRequestTab.set('body')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'body' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 8l-4 4 4 4m10-8l4 4-4 4M14 4l-4 16" />
+              </svg>
+              @if (hasBodyContent()) {
+                <span class="w-1.5 h-1.5 rounded-full bg-bhagwa-500 shrink-0"></span>
+              }
+            </button>
+
+            <!-- Scripts -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-scripts"
+              [attr.aria-selected]="activeRequestTab() === 'scripts'"
+              aria-label="Scripts"
+              title="Pre-Request & Post-Response Scripts"
+              (click)="activeRequestTab.set('scripts')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'scripts' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              @if (scripts().length > 0) {
+                <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-full bg-bhagwa-500/15 text-bhagwa leading-none">
+                  {{ scripts().length }}
+                </span>
+              }
+            </button>
+
+            <!-- Test Cases -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-tests"
+              [attr.aria-selected]="activeRequestTab() === 'tests'"
+              aria-label="Test Cases"
+              title="Test Cases"
+              (click)="activeRequestTab.set('tests')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'tests' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              @if (testCases().length > 0) {
+                <span class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-full bg-bhagwa-500/15 text-bhagwa leading-none">
+                  {{ testCases().length }}
+                </span>
+              }
+            </button>
+
+            <div class="w-px h-5 bg-app mx-1 shrink-0" aria-hidden="true"></div>
+
+            <!-- Response (Dynamic Status Icon right after Test Cases) -->
+            <button
+              type="button"
+              role="tab"
+              id="wb-tab-response"
+              [attr.aria-selected]="activeRequestTab() === 'response'"
+              aria-label="Response"
+              [title]="
+                isSending()
+                  ? 'Sending request...'
+                  : executionResponse()
+                    ? 'Response (' + (executionResponse()!.statusCode ?? 'Error') + ' · ' + executionResponse()!.durationMs + ' ms)'
+                    : 'Response'
+              "
+              (click)="activeRequestTab.set('response')"
+              class="relative h-10 px-3 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0"
+              [ngClass]="activeRequestTab() === 'response' ? 'border-bhagwa-600 text-bhagwa bg-bhagwa-500/5' : 'border-transparent text-secondary hover:text-main hover:bg-subtle/60'"
+            >
+              @if (isSending()) {
+                <svg class="w-4 h-4 animate-spin text-bhagwa" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                  <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                </svg>
+              } @else if (executionResponse(); as res) {
+                <svg
+                  class="w-4 h-4"
+                  [ngClass]="res.success && (res.statusCode ?? 0) < 400 ? 'text-emerald-600 dark:text-emerald-400' : res.success && (res.statusCode ?? 0) < 500 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                </svg>
+                <span
+                  class="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-full border leading-none"
+                  [ngClass]="statusBadgeClass(res.statusCode)"
+                >
+                  {{ res.success ? res.statusCode : 'ERR' }}
+                </span>
+              } @else {
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                </svg>
+              }
+            </button>
           </div>
 
-          <!-- Request Tab Content (Resizable Height) -->
-          <div [style.height.px]="requestPaneHeight()" class="overflow-y-auto p-4 bg-surface shrink-0">
-            @if (activeRequestTab() === 'params') {
-              <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-semibold text-secondary">Query Parameters</span>
-                  <button type="button" (click)="addRow('params')" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">+ Add Param</button>
-                </div>
-                @for (row of paramRows(); track $index) {
-                  <div class="flex items-center gap-2">
-                    <input type="checkbox" [(ngModel)]="row.enabled" (ngModelChange)="markDirty()" class="rounded" />
-                    <input type="text" [(ngModel)]="row.key" (ngModelChange)="markDirty()" placeholder="Key" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <input type="text" [(ngModel)]="row.value" (ngModelChange)="markDirty()" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <button type="button" (click)="removeRow('params', $index)" class="text-xs text-rose-600 dark:text-rose-400 px-2 cursor-pointer">✕</button>
+          <!-- Full-Height Active Tab Content -->
+          @if (activeRequestTab() !== 'response') {
+            <div class="flex-1 min-h-0 overflow-y-auto p-4 bg-surface">
+              @if (activeRequestTab() === 'params') {
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-secondary">Query Parameters</span>
+                    <button type="button" (click)="addRow('params')" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer shrink-0">+ Add Param</button>
                   </div>
-                }
-              </div>
-            }
+                  @if (fieldVarSuggest()?.field === 'param') {
+                    <div class="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-subtle border border-app text-[11px]">
+                      <span class="text-muted font-semibold">Suggest:</span>
+                      @for (item of filteredFieldSuggestions(); track item.key) {
+                        <button type="button" (mousedown)="applyFieldSuggestion(item.key); $event.preventDefault()" class="env-var-chip-resolved px-1.5 py-0.5 rounded font-mono cursor-pointer">
+                          {{ '{{' + item.key + '}}' }}
+                        </button>
+                      }
+                      @if (fieldVarSuggest()?.query?.trim() && canEditProject()) {
+                        <button type="button" (mousedown)="openInlineQuickAdd(fieldVarSuggest()!.query); fieldVarSuggest.set(null); $event.preventDefault()" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold cursor-pointer">
+                          + Add {{ fieldVarSuggest()!.query }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  @for (row of paramRows(); track $index) {
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <input type="checkbox" [(ngModel)]="row.enabled" (ngModelChange)="markDirty()" class="w-4 h-4 rounded shrink-0" />
+                      <input type="text" [(ngModel)]="row.key" (ngModelChange)="markDirty()" (input)="onFieldVarCheck('param', $event, $index, 'key')" placeholder="Key" class="input-aura flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono" />
+                      <input type="text" [(ngModel)]="row.value" (ngModelChange)="markDirty()" (input)="onFieldVarCheck('param', $event, $index, 'value')" [placeholder]="'Value or {{var}}'" class="input-aura flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono" />
+                      <button type="button" (click)="removeRow('params', $index)" class="text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg px-2 py-1 cursor-pointer shrink-0" aria-label="Remove parameter">✕</button>
+                    </div>
+                  }
+                </div>
+              }
 
-            @if (activeRequestTab() === 'auth') {
-              <div class="space-y-3 max-w-xl">
-                <div class="flex items-center gap-3">
-                  <span class="text-xs font-semibold text-secondary w-24">Auth Type</span>
-                  <select [ngModel]="authType()" (ngModelChange)="authType.set($event); markDirty()" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main">
-                    <option value="NONE">No Auth</option>
-                    <option value="BEARER">Bearer Token</option>
-                    <option value="BASIC">Basic Auth</option>
-                    <option value="API_KEY">API Key</option>
-                  </select>
-                </div>
-                @if (authType() === 'BEARER') {
-                  <div class="flex items-center gap-3">
-                    <span class="text-xs font-semibold text-secondary w-24">Token</span>
-                    <input type="text" [ngModel]="authToken()" (ngModelChange)="authToken.set($event); markDirty()" [placeholder]="'Bearer token or {{token}}'" class="flex-1 px-3 py-1.5 text-xs font-mono bg-subtle border border-app rounded-lg text-main" />
-                  </div>
-                }
-                @if (authType() === 'BASIC') {
-                  <div class="grid grid-cols-2 gap-3">
-                    <input type="text" [ngModel]="authUsername()" (ngModelChange)="authUsername.set($event); markDirty()" placeholder="Username" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <input type="password" [ngModel]="authPassword()" (ngModelChange)="authPassword.set($event); markDirty()" placeholder="Password" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                  </div>
-                }
-                @if (authType() === 'API_KEY') {
-                  <div class="grid grid-cols-3 gap-2">
-                    <input type="text" [ngModel]="authApiKeyName()" (ngModelChange)="authApiKeyName.set($event); markDirty()" placeholder="Key Name" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <input type="text" [ngModel]="authApiKeyValue()" (ngModelChange)="authApiKeyValue.set($event); markDirty()" placeholder="Value" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <select [ngModel]="authApiKeyIn()" (ngModelChange)="authApiKeyIn.set($event); markDirty()" class="px-3 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main">
-                      <option value="HEADER">Header</option>
-                      <option value="QUERY">Query Param</option>
+              @if (activeRequestTab() === 'auth') {
+                <div class="space-y-3 max-w-xl">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <span class="text-xs font-semibold text-secondary w-24">Auth Type</span>
+                    <select [ngModel]="authType()" (ngModelChange)="authType.set($event); markDirty()" class="input-aura px-3 py-1.5 text-xs">
+                      <option value="NONE">No Auth</option>
+                      <option value="BEARER">Bearer Token</option>
+                      <option value="BASIC">Basic Auth</option>
+                      <option value="API_KEY">API Key</option>
                     </select>
                   </div>
-                }
-              </div>
-            }
-
-            @if (activeRequestTab() === 'headers') {
-              <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-semibold text-secondary">HTTP Headers</span>
-                  <button type="button" (click)="addRow('headers')" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">+ Add Header</button>
-                </div>
-                @for (row of headerRows(); track $index) {
-                  <div class="flex items-center gap-2">
-                    <input type="checkbox" [(ngModel)]="row.enabled" (ngModelChange)="markDirty()" class="rounded" />
-                    <input type="text" [(ngModel)]="row.key" (ngModelChange)="markDirty()" placeholder="Header" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <input type="text" [(ngModel)]="row.value" (ngModelChange)="markDirty()" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                    <button type="button" (click)="removeRow('headers', $index)" class="text-xs text-rose-600 dark:text-rose-400 px-2 cursor-pointer">✕</button>
-                  </div>
-                }
-              </div>
-            }
-
-            @if (activeRequestTab() === 'body') {
-              <div class="h-full flex flex-col gap-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-semibold text-secondary">Raw / JSON Body</span>
-                  <button type="button" (click)="formatBodyJson()" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">Format JSON</button>
-                </div>
-                <textarea
-                  [ngModel]="bodyText()"
-                  (ngModelChange)="bodyText.set($event); markDirty()"
-                  placeholder='{"key": "value"}'
-                  class="flex-1 w-full p-3 text-xs font-mono bg-subtle border border-app rounded-xl text-main focus:outline-none focus:border-bhagwa-600 resize-none"
-                ></textarea>
-              </div>
-            }
-
-            @if (activeRequestTab() === 'scripts') {
-              @if (!selectedApi()) {
-                <p class="text-xs text-muted">Save or select an API endpoint to attach GraalJS Pre-Request or Post-Response scripts.</p>
-              } @else {
-                <div class="space-y-3">
-                  @if (canEditProject()) {
-                    <div class="flex items-start gap-2">
-                      <select [ngModel]="newScriptType()" (ngModelChange)="newScriptType.set($event)" class="px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main">
-                        <option value="PRE_REQUEST">Pre-Request</option>
-                        <option value="POST_RESPONSE">Post-Response</option>
+                  @if (fieldVarSuggest()?.field === 'authToken' || fieldVarSuggest()?.field === 'authApiKey') {
+                    <div class="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-subtle border border-app text-[11px]">
+                      <span class="text-muted font-semibold">Suggest:</span>
+                      @for (item of filteredFieldSuggestions(); track item.key) {
+                        <button type="button" (mousedown)="applyFieldSuggestion(item.key); $event.preventDefault()" class="env-var-chip-resolved px-1.5 py-0.5 rounded font-mono cursor-pointer">
+                          {{ '{{' + item.key + '}}' }}
+                        </button>
+                      }
+                      @if (fieldVarSuggest()?.query?.trim() && canEditProject()) {
+                        <button type="button" (mousedown)="openInlineQuickAdd(fieldVarSuggest()!.query); fieldVarSuggest.set(null); $event.preventDefault()" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold cursor-pointer">
+                          + Add {{ fieldVarSuggest()!.query }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  @if (authType() === 'BEARER') {
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-3">
+                      <span class="text-xs font-semibold text-secondary w-24 shrink-0">Token</span>
+                      <input type="text" [ngModel]="authToken()" (ngModelChange)="authToken.set($event); markDirty()" (input)="onFieldVarCheck('authToken', $event)" [placeholder]="'Bearer token or {{token}}'" class="input-aura flex-1 min-w-0 px-3 py-1.5 text-xs font-mono" />
+                    </div>
+                  }
+                  @if (authType() === 'BASIC') {
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input type="text" [ngModel]="authUsername()" (ngModelChange)="authUsername.set($event); markDirty()" placeholder="Username" class="input-aura px-3 py-1.5 text-xs" />
+                      <input type="password" [ngModel]="authPassword()" (ngModelChange)="authPassword.set($event); markDirty()" placeholder="Password" class="input-aura px-3 py-1.5 text-xs" />
+                    </div>
+                  }
+                  @if (authType() === 'API_KEY') {
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input type="text" [ngModel]="authApiKeyName()" (ngModelChange)="authApiKeyName.set($event); markDirty()" placeholder="Key Name" class="input-aura px-3 py-1.5 text-xs" />
+                      <input type="text" [ngModel]="authApiKeyValue()" (ngModelChange)="authApiKeyValue.set($event); markDirty()" (input)="onFieldVarCheck('authApiKey', $event)" [placeholder]="'Value or {{apiKey}}'" class="input-aura px-3 py-1.5 text-xs font-mono" />
+                      <select [ngModel]="authApiKeyIn()" (ngModelChange)="authApiKeyIn.set($event); markDirty()" class="input-aura px-3 py-1.5 text-xs">
+                        <option value="HEADER">Header</option>
+                        <option value="QUERY">Query Param</option>
                       </select>
-                      <input type="text" [ngModel]="newScriptContent()" (ngModelChange)="newScriptContent.set($event)" placeholder="aura.test('status 200', () => { if (aura.response.status !== 200) throw 'fail'; });" class="flex-1 px-2.5 py-1.5 text-xs font-mono bg-subtle border border-app rounded-lg text-main" />
-                      <button type="button" (click)="addScript()" class="px-3 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">Add</button>
-                    </div>
-                  }
-                  @for (s of scripts(); track s.id) {
-                    <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-subtle border border-app text-xs">
-                      <div class="flex items-center gap-2 min-w-0">
-                        @if (canEditProject()) {
-                          <input type="checkbox" [checked]="s.enabled" (change)="toggleScriptEnabled(s)" class="rounded cursor-pointer" />
-                        }
-                        <span class="px-1.5 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa font-bold text-[10px]">{{ s.type }}</span>
-                        <span class="font-mono truncate text-main" [class.opacity-50]="!s.enabled">{{ s.content }}</span>
-                      </div>
-                      @if (canEditProject()) {
-                        <button type="button" (click)="deleteScript(s.id)" class="text-rose-600 dark:text-rose-400 cursor-pointer">✕</button>
-                      }
                     </div>
                   }
                 </div>
               }
-            }
 
-            @if (activeRequestTab() === 'tests') {
-              @if (!selectedApi()) {
-                <p class="text-xs text-muted">Save or select an API endpoint to manage Test Cases.</p>
-              } @else {
-                <div class="space-y-3">
-                  @if (canEditProject()) {
-                    <div class="flex items-center gap-2">
-                      <input type="text" [ngModel]="newTestCaseName()" (ngModelChange)="newTestCaseName.set($event)" placeholder="Test case name..." class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                      <input type="number" [ngModel]="newTestCaseStatus()" (ngModelChange)="newTestCaseStatus.set($event)" placeholder="200" class="w-24 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                      <button type="button" (click)="addTestCase()" class="px-3 py-1.5 text-xs font-semibold bg-bhagwa-600 hover:bg-bhagwa-700 text-white rounded-lg cursor-pointer">Add</button>
-                    </div>
-                  }
-                  @for (tc of testCases(); track tc.id) {
-                    <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-subtle border border-app text-xs">
-                      <div class="flex items-center gap-2">
-                        @if (canEditProject()) {
-                          <input type="checkbox" [checked]="tc.enabled" (change)="toggleTestCaseEnabled(tc)" class="rounded cursor-pointer" />
-                        }
-                        <span class="font-semibold text-main" [class.opacity-50]="!tc.enabled">{{ tc.name }}</span>
-                        @if (tc.expectedStatus) {
-                          <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">Expected {{ tc.expectedStatus }}</span>
-                        }
-                      </div>
-                      @if (canEditProject()) {
-                        <button type="button" (click)="deleteTestCase(tc.id)" class="text-rose-600 dark:text-rose-400 cursor-pointer">✕</button>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-            }
-          </div>
-
-          <!-- Draggable Horizontal Splitter -->
-          <div
-            (mousedown)="startResize($event)"
-            class="h-1.5 bg-subtle border-y border-app hover:bg-bhagwa-500/30 cursor-row-resize shrink-0 transition-colors"
-            title="Drag to resize Request / Response panes"
-          ></div>
-
-          <!-- Response Area -->
-          <div class="flex-1 flex flex-col overflow-hidden bg-app">
-            @if (!executionResponse()) {
-              <div class="flex-1 flex items-center justify-center text-xs text-muted p-6">
-                Enter a URL (e.g. <code class="mx-1 px-1.5 py-0.5 rounded bg-subtle text-main">http://localhost:8080/...</code> or <code class="mx-1 px-1.5 py-0.5 rounded bg-subtle text-main">https://...</code>) and click <strong class="mx-1 text-main">Send</strong>.
-              </div>
-            } @else {
-              @let res = executionResponse()!;
-              <div class="px-4 py-2 bg-surface border-b border-app flex flex-wrap items-center justify-between gap-3 shrink-0">
-                <div class="flex items-center gap-1.5">
-                  <button type="button" (click)="activeResponseTab.set('body')" class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="activeResponseTab() === 'body' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'">Body</button>
-                  <button type="button" (click)="activeResponseTab.set('headers')" class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="activeResponseTab() === 'headers' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'">Headers ({{ responseHeaderEntries().length }})</button>
-                  <button type="button" (click)="activeResponseTab.set('scripts')" class="px-2.5 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="activeResponseTab() === 'scripts' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main'">
-                    Scripts ({{ (res.scriptAssertions?.length || 0) + (res.scriptLogs?.length || 0) }})
-                  </button>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2 text-xs">
-                  @if (activeResponseTab() === 'body' && res.body) {
-                    <div class="flex items-center bg-subtle rounded-lg p-0.5">
-                      <button type="button" (click)="responseFormatMode.set('pretty')" class="px-2 py-0.5 text-[11px] rounded-md cursor-pointer" [ngClass]="responseFormatMode() === 'pretty' ? 'bg-surface text-main font-semibold' : 'text-muted'">Pretty</button>
-                      <button type="button" (click)="responseFormatMode.set('raw')" class="px-2 py-0.5 text-[11px] rounded-md cursor-pointer" [ngClass]="responseFormatMode() === 'raw' ? 'bg-surface text-main font-semibold' : 'text-muted'">Raw</button>
-                    </div>
-                    <input type="text" [ngModel]="responseSearchQuery()" (ngModelChange)="responseSearchQuery.set($event)" placeholder="Filter lines..." class="w-28 px-2 py-1 text-[11px] bg-subtle border border-app rounded-lg text-main" />
-                    <button type="button" (click)="copyText(formattedResponseBody(), 'Response')" class="px-2 py-1 text-[11px] bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer">Copy</button>
-                    <button type="button" (click)="downloadResponse()" class="px-2 py-1 text-[11px] bg-subtle border border-app rounded-lg text-secondary hover:text-main cursor-pointer">Save</button>
-                  }
-
-                  @if (res.success) {
-                    <span class="px-2 py-0.5 rounded-lg border font-bold" [ngClass]="statusBadgeClass(res.statusCode)">{{ res.statusCode }} {{ res.statusText }}</span>
-                  } @else {
-                    <span class="px-2 py-0.5 rounded-lg border font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20">✕ Failed</span>
-                  }
-                  <span class="text-muted"><strong class="text-main">{{ res.durationMs }} ms</strong></span>
-                  <span class="text-muted"><strong class="text-main">{{ res.sizeBytes }} B</strong></span>
-                </div>
-              </div>
-
-              <div class="flex-1 overflow-y-auto p-4">
-                @if (!res.success && res.error) {
-                  <div class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-mono">{{ res.error }}</div>
-                } @else if (activeResponseTab() === 'body') {
-                  <pre class="text-xs font-mono text-main whitespace-pre-wrap break-words bg-surface border border-app rounded-xl p-4">{{ formattedResponseBody() || '(Empty response body)' }}</pre>
-                } @else if (activeResponseTab() === 'headers') {
-                  <div class="bg-surface border border-app rounded-xl overflow-hidden">
-                    <table class="w-full text-xs text-left">
-                      <thead class="bg-subtle text-muted uppercase text-[10px] font-bold border-b border-app">
-                        <tr><th class="px-3 py-2">Header</th><th class="px-3 py-2">Value</th></tr>
-                      </thead>
-                      <tbody>
-                        @for (h of responseHeaderEntries(); track h.key) {
-                          <tr class="border-b border-subtle last:border-b-0">
-                            <td class="px-3 py-2 font-semibold text-main">{{ h.key }}</td>
-                            <td class="px-3 py-2 font-mono text-secondary break-all">{{ h.value }}</td>
-                          </tr>
-                        }
-                      </tbody>
-                    </table>
+              @if (activeRequestTab() === 'headers') {
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-secondary">HTTP Headers</span>
+                    <button type="button" (click)="addRow('headers')" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer shrink-0">+ Add Header</button>
                   </div>
+                  @if (fieldVarSuggest()?.field === 'header') {
+                    <div class="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-subtle border border-app text-[11px]">
+                      <span class="text-muted font-semibold">Suggest:</span>
+                      @for (item of filteredFieldSuggestions(); track item.key) {
+                        <button type="button" (mousedown)="applyFieldSuggestion(item.key); $event.preventDefault()" class="env-var-chip-resolved px-1.5 py-0.5 rounded font-mono cursor-pointer">
+                          {{ '{{' + item.key + '}}' }}
+                        </button>
+                      }
+                      @if (fieldVarSuggest()?.query?.trim() && canEditProject()) {
+                        <button type="button" (mousedown)="openInlineQuickAdd(fieldVarSuggest()!.query); fieldVarSuggest.set(null); $event.preventDefault()" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold cursor-pointer">
+                          + Add {{ fieldVarSuggest()!.query }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  @for (row of headerRows(); track $index) {
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <input type="checkbox" [(ngModel)]="row.enabled" (ngModelChange)="markDirty()" class="w-4 h-4 rounded shrink-0" />
+                      <input type="text" [(ngModel)]="row.key" (ngModelChange)="markDirty()" (input)="onFieldVarCheck('header', $event, $index, 'key')" placeholder="Header" class="input-aura flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono" />
+                      <input type="text" [(ngModel)]="row.value" (ngModelChange)="markDirty()" (input)="onFieldVarCheck('header', $event, $index, 'value')" [placeholder]="'Value or {{var}}'" class="input-aura flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono" />
+                      <button type="button" (click)="removeRow('headers', $index)" class="text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg px-2 py-1 cursor-pointer shrink-0" aria-label="Remove header">✕</button>
+                    </div>
+                  }
+                </div>
+              }
+
+              @if (activeRequestTab() === 'body') {
+                <div class="h-full min-h-[260px] flex flex-col gap-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-secondary">Raw / JSON Body</span>
+                    <button type="button" (click)="formatBodyJson()" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">Format JSON</button>
+                  </div>
+                  @if (fieldVarSuggest()?.field === 'body') {
+                    <div class="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-subtle border border-app text-[11px]">
+                      <span class="text-muted font-semibold">Suggest:</span>
+                      @for (item of filteredFieldSuggestions(); track item.key) {
+                        <button type="button" (mousedown)="applyFieldSuggestion(item.key); $event.preventDefault()" class="env-var-chip-resolved px-1.5 py-0.5 rounded font-mono cursor-pointer">
+                          {{ '{{' + item.key + '}}' }}
+                        </button>
+                      }
+                      @if (fieldVarSuggest()?.query?.trim() && canEditProject()) {
+                        <button type="button" (mousedown)="openInlineQuickAdd(fieldVarSuggest()!.query); fieldVarSuggest.set(null); $event.preventDefault()" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold cursor-pointer">
+                          + Add {{ fieldVarSuggest()!.query }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  <textarea
+                    [ngModel]="bodyText()"
+                    (ngModelChange)="bodyText.set($event); markDirty()"
+                    (input)="onFieldVarCheck('body', $event)"
+                    [placeholder]="'{&quot;key&quot;: &quot;{{value}}&quot;}'"
+                    class="input-aura flex-1 w-full p-3 text-xs font-mono resize-none"
+                  ></textarea>
+                </div>
+              }
+
+              @if (activeRequestTab() === 'scripts') {
+                @if (!selectedApi()) {
+                  <p class="text-xs text-muted">Save or select an API endpoint to attach GraalJS Pre-Request or Post-Response scripts.</p>
                 } @else {
                   <div class="space-y-3">
-                    @for (a of (res.scriptAssertions || []); track $index) {
-                      <div class="p-2.5 rounded-xl border text-xs flex items-center justify-between" [ngClass]="a.passed ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'">
-                        <span class="font-semibold">{{ a.passed ? '✓' : '✕' }} {{ a.name }}</span>
-                        @if (a.error) { <span class="font-mono text-[11px]">{{ a.error }}</span> }
+                    @if (canEditProject()) {
+                      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                        <select [ngModel]="newScriptType()" (ngModelChange)="newScriptType.set($event)" class="input-aura px-2.5 py-1.5 text-xs shrink-0">
+                          <option value="PRE_REQUEST">Pre-Request</option>
+                          <option value="POST_RESPONSE">Post-Response</option>
+                        </select>
+                        <input type="text" [ngModel]="newScriptContent()" (ngModelChange)="newScriptContent.set($event)" placeholder="aura.test('status 200', () => { if (aura.response.status !== 200) throw 'fail'; });" class="input-aura flex-1 min-w-[160px] px-2.5 py-1.5 text-xs font-mono" />
+                        <button type="button" (click)="addScript()" class="btn-bhagwa px-3 py-1.5 text-xs rounded-lg cursor-pointer shrink-0">Add</button>
                       </div>
                     }
-                    @for (log of (res.scriptLogs || []); track $index) {
-                      <pre class="text-xs font-mono text-secondary bg-surface border border-app rounded-lg p-2.5">{{ log }}</pre>
-                    }
-                    @if ((res.scriptAssertions?.length || 0) === 0 && (res.scriptLogs?.length || 0) === 0) {
-                      <p class="text-xs text-muted">No script logs or assertions emitted for this request.</p>
+                    @for (s of scripts(); track s.id) {
+                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-subtle border border-app text-xs">
+                        <div class="flex items-center gap-2 min-w-0">
+                          @if (canEditProject()) {
+                            <input type="checkbox" [checked]="s.enabled" (change)="toggleScriptEnabled(s)" class="w-4 h-4 rounded cursor-pointer shrink-0" />
+                          }
+                          <span class="px-1.5 py-0.5 rounded bg-bhagwa-500/10 text-bhagwa font-bold text-[10px] shrink-0">{{ s.type }}</span>
+                          <span class="font-mono truncate text-main" [class.opacity-50]="!s.enabled">{{ s.content }}</span>
+                        </div>
+                        @if (canEditProject()) {
+                          <button type="button" (click)="deleteScript(s.id)" class="text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg px-2 py-1 cursor-pointer shrink-0" aria-label="Delete script">✕</button>
+                        }
+                      </div>
                     }
                   </div>
                 }
-              </div>
-            }
-          </div>
+              }
+
+              @if (activeRequestTab() === 'tests') {
+                @if (!selectedApi()) {
+                  <p class="text-xs text-muted">Save or select an API endpoint to manage Test Cases.</p>
+                } @else {
+                  <div class="space-y-3">
+                    @if (canEditProject()) {
+                      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                        <input type="text" [ngModel]="newTestCaseName()" (ngModelChange)="newTestCaseName.set($event)" placeholder="Test case name..." class="input-aura flex-1 min-w-[160px] px-2.5 py-1.5 text-xs" />
+                        <input type="number" [ngModel]="newTestCaseStatus()" (ngModelChange)="newTestCaseStatus.set($event)" placeholder="200" class="input-aura w-24 px-2.5 py-1.5 text-xs font-mono shrink-0" />
+                        <button type="button" (click)="addTestCase()" class="btn-bhagwa px-3 py-1.5 text-xs rounded-lg cursor-pointer shrink-0">Add</button>
+                      </div>
+                    }
+                    @for (tc of testCases(); track tc.id) {
+                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-subtle border border-app text-xs">
+                        <div class="flex flex-wrap items-center gap-2 min-w-0">
+                          @if (canEditProject()) {
+                            <input type="checkbox" [checked]="tc.enabled" (change)="toggleTestCaseEnabled(tc)" class="w-4 h-4 rounded cursor-pointer shrink-0" />
+                          }
+                          <span class="font-semibold text-main truncate" [class.opacity-50]="!tc.enabled">{{ tc.name }}</span>
+                          @if (tc.expectedStatus) {
+                            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold shrink-0">Expected {{ tc.expectedStatus }}</span>
+                          }
+                        </div>
+                        @if (canEditProject()) {
+                          <button type="button" (click)="deleteTestCase(tc.id)" class="text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg px-2 py-1 cursor-pointer shrink-0" aria-label="Delete test case">✕</button>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          } @else {
+            <!-- Full-Height Dedicated Response Panel -->
+            <div class="flex-1 min-h-0 flex flex-col overflow-hidden bg-app">
+              @if (isSending()) {
+                <div class="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-xs text-secondary">
+                  <svg class="w-6 h-6 animate-spin text-bhagwa" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                    <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                  </svg>
+                  <span class="font-semibold text-main">Sending {{ method() }} request...</span>
+                </div>
+              } @else if (!executionResponse()) {
+                <div class="flex-1 flex flex-col items-center justify-center text-xs text-muted p-6 text-center gap-2 leading-relaxed">
+                  <div class="w-11 h-11 rounded-2xl bg-surface border border-app flex items-center justify-center text-secondary">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                    </svg>
+                  </div>
+                  <p class="max-w-sm">
+                    Enter a URL (e.g.
+                    <code class="px-1.5 py-0.5 rounded bg-subtle border border-subtle text-main break-all">http://localhost:8080/...</code>
+                    or
+                    <code class="px-1.5 py-0.5 rounded bg-subtle border border-subtle text-main break-all">https://...</code>)
+                    and click <strong class="text-main">Send</strong> to view the response here.
+                  </p>
+                </div>
+              } @else {
+                @let res = executionResponse()!;
+                <div class="px-3 sm:px-4 py-2 bg-surface border-b border-app flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                  <!-- Icon-Driven Response Sub-Tabs -->
+                  <div class="flex items-center gap-1" role="tablist" aria-label="Response view tabs">
+                    <button
+                      type="button"
+                      role="tab"
+                      title="Response Body"
+                      aria-label="Response Body"
+                      [attr.aria-selected]="activeResponseTab() === 'body'"
+                      (click)="activeResponseTab.set('body')"
+                      class="h-8 px-2.5 flex items-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+                      [ngClass]="activeResponseTab() === 'body' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main hover:bg-subtle'"
+                    >
+                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 8l-4 4 4 4m10-8l4 4-4 4M14 4l-4 16" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      title="Response Headers"
+                      aria-label="Response Headers"
+                      [attr.aria-selected]="activeResponseTab() === 'headers'"
+                      (click)="activeResponseTab.set('headers')"
+                      class="h-8 px-2.5 flex items-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+                      [ngClass]="activeResponseTab() === 'headers' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main hover:bg-subtle'"
+                    >
+                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                      </svg>
+                      <span class="text-[10px] font-mono leading-none">{{ responseHeaderEntries().length }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      title="Script Logs & Assertions"
+                      aria-label="Script Logs and Assertions"
+                      [attr.aria-selected]="activeResponseTab() === 'scripts'"
+                      (click)="activeResponseTab.set('scripts')"
+                      class="h-8 px-2.5 flex items-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+                      [ngClass]="activeResponseTab() === 'scripts' ? 'bg-bhagwa-500/15 text-bhagwa' : 'text-secondary hover:text-main hover:bg-subtle'"
+                    >
+                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      <span class="text-[10px] font-mono leading-none">{{ (res.scriptAssertions?.length || 0) + (res.scriptLogs?.length || 0) }}</span>
+                    </button>
+                  </div>
+
+                  <!-- Status Metrics & Icon Controls -->
+                  <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
+                    @if (activeResponseTab() === 'body' && res.body) {
+                      <div class="flex items-center bg-subtle border border-app rounded-lg p-0.5">
+                        <button
+                          type="button"
+                          (click)="responseFormatMode.set('pretty')"
+                          title="Pretty Format"
+                          aria-label="Pretty format response"
+                          class="px-2 py-1 rounded-md cursor-pointer"
+                          [ngClass]="responseFormatMode() === 'pretty' ? 'bg-surface text-bhagwa' : 'text-muted hover:text-main'"
+                        >
+                          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M8 12h12M8 18h8" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          (click)="responseFormatMode.set('raw')"
+                          title="Raw Format"
+                          aria-label="Raw format response"
+                          class="px-2 py-1 rounded-md cursor-pointer"
+                          [ngClass]="responseFormatMode() === 'raw' ? 'bg-surface text-bhagwa' : 'text-muted hover:text-main'"
+                        >
+                          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                          </svg>
+                        </button>
+                      </div>
+                      <input type="text" [ngModel]="responseSearchQuery()" (ngModelChange)="responseSearchQuery.set($event)" placeholder="Filter..." aria-label="Filter response lines" class="input-aura w-24 sm:w-32 px-2 py-1 text-[11px]" />
+                      <button
+                        type="button"
+                        (click)="copyText(formattedResponseBody(), 'Response')"
+                        title="Copy Response"
+                        aria-label="Copy response body"
+                        class="btn-secondary h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer"
+                      >
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        (click)="downloadResponse()"
+                        title="Download Response JSON"
+                        aria-label="Download response JSON"
+                        class="btn-secondary h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer"
+                      >
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                      </button>
+                    }
+
+                    @if (res.success) {
+                      <span class="px-2 py-0.5 rounded-lg border font-bold font-mono text-[11px]" [ngClass]="statusBadgeClass(res.statusCode)">{{ res.statusCode }} {{ res.statusText }}</span>
+                    } @else {
+                      <span class="px-2 py-0.5 rounded-lg border font-bold text-[11px] text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20">✕ Failed</span>
+                    }
+                    <span class="text-muted font-mono text-[11px]"><strong class="text-main">{{ res.durationMs }} ms</strong></span>
+                    <span class="text-muted font-mono text-[11px]"><strong class="text-main">{{ res.sizeBytes }} B</strong></span>
+                  </div>
+                </div>
+
+                <div class="flex-1 min-h-0 overflow-y-auto p-4">
+                  @if (!res.success && res.error) {
+                    <div class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-mono">{{ res.error }}</div>
+                  } @else if (activeResponseTab() === 'body') {
+                    <pre class="text-xs font-mono text-main whitespace-pre-wrap break-words bg-surface border border-app rounded-xl p-4">{{ formattedResponseBody() || '(Empty response body)' }}</pre>
+                  } @else if (activeResponseTab() === 'headers') {
+                    <div class="bg-surface border border-app rounded-xl overflow-x-auto">
+                      <table class="w-full text-xs text-left">
+                        <thead class="bg-subtle text-muted uppercase text-[10px] font-bold border-b border-app">
+                          <tr><th class="px-3 py-2">Header</th><th class="px-3 py-2">Value</th></tr>
+                        </thead>
+                        <tbody>
+                          @for (h of responseHeaderEntries(); track h.key) {
+                            <tr class="border-b border-subtle last:border-b-0">
+                              <td class="px-3 py-2 font-semibold text-main">{{ h.key }}</td>
+                              <td class="px-3 py-2 font-mono text-secondary break-all">{{ h.value }}</td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  } @else {
+                    <div class="space-y-3">
+                      @for (a of (res.scriptAssertions || []); track $index) {
+                        <div class="p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2" [ngClass]="a.passed ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'">
+                          <span class="font-semibold">{{ a.passed ? '✓' : '✕' }} {{ a.name }}</span>
+                          @if (a.error) { <span class="font-mono text-[11px] break-all">{{ a.error }}</span> }
+                        </div>
+                      }
+                      @for (log of (res.scriptLogs || []); track $index) {
+                        <pre class="text-xs font-mono text-secondary bg-surface border border-app rounded-lg p-2.5 whitespace-pre-wrap break-words">{{ log }}</pre>
+                      }
+                      @if ((res.scriptAssertions?.length || 0) === 0 && (res.scriptLogs?.length || 0) === 0) {
+                        <p class="text-xs text-muted">No script logs or assertions emitted for this request.</p>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
         </div>
       </section>
 
       <!-- Collapsible Right-Hand AI Copilot Drawer -->
       @if (showAiCopilot()) {
-        <aside class="w-96 border-l border-app bg-surface shrink-0 flex flex-col overflow-hidden">
+        <aside class="fixed inset-y-0 right-0 z-50 w-full max-w-md lg:static lg:z-auto lg:w-96 border-l border-app bg-surface shrink-0 flex flex-col overflow-hidden shadow-2xl lg:shadow-none">
           <app-ai-copilot-panel
             [projectId]="selectedProjectId()"
             [environmentId]="selectedEnvironmentId()"
@@ -670,10 +1169,21 @@
           <h2 class="text-base font-bold text-main">Code Snippet</h2>
           <button type="button" (click)="showCodeModal.set(false)" class="text-xs text-muted hover:text-main cursor-pointer">✕</button>
         </div>
-        <div class="flex items-center gap-2">
-          <button type="button" (click)="codeSnippetLang.set('curl')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'curl' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">cURL</button>
-          <button type="button" (click)="codeSnippetLang.set('fetch')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'fetch' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">JavaScript fetch</button>
-          <button type="button" (click)="codeSnippetLang.set('java')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'java' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">Java HttpClient</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button type="button" (click)="codeSnippetLang.set('curl')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'curl' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">cURL</button>
+            <button type="button" (click)="codeSnippetLang.set('fetch')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'fetch' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">JavaScript fetch</button>
+            <button type="button" (click)="codeSnippetLang.set('java')" class="px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer" [ngClass]="codeSnippetLang() === 'java' ? 'bg-bhagwa-600 text-white' : 'bg-subtle text-secondary'">Java HttpClient</button>
+          </div>
+          <label class="flex items-center gap-1.5 text-[11px] font-semibold text-secondary cursor-pointer select-none">
+            <input
+              type="checkbox"
+              class="w-3.5 h-3.5 rounded cursor-pointer"
+              [ngModel]="codeSnippetResolved()"
+              (ngModelChange)="codeSnippetResolved.set($event)"
+            />
+            <span>Resolve active env values</span>
+          </label>
         </div>
         <pre class="p-4 rounded-xl bg-subtle border border-app text-xs font-mono text-main overflow-x-auto whitespace-pre-wrap">{{ generatedCodeSnippet() }}</pre>
         <div class="flex justify-end">
@@ -762,9 +1272,10 @@
                 <button type="button" (click)="addRow('env')" class="text-xs font-semibold text-bhagwa hover:underline cursor-pointer">+ Add Variable</button>
               </div>
               @for (row of envFormVars(); track $index) {
-                <div class="flex items-center gap-2">
-                  <input type="text" [(ngModel)]="row.key" placeholder="Variable Key" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
-                  <input type="text" [(ngModel)]="row.value" placeholder="Value" class="flex-1 px-2.5 py-1.5 text-xs bg-subtle border border-app rounded-lg text-main" />
+                <div class="flex items-center gap-2" [class.opacity-60]="!row.enabled">
+                  <input type="checkbox" [(ngModel)]="row.enabled" class="w-4 h-4 rounded cursor-pointer shrink-0" [title]="row.enabled ? 'Active' : 'Inactive'" />
+                  <input type="text" [(ngModel)]="row.key" placeholder="Variable Key" class="input-aura flex-1 px-2.5 py-1.5 text-xs font-mono" [class.line-through]="!row.enabled" />
+                  <input type="text" [(ngModel)]="row.value" placeholder="Value" class="input-aura flex-1 px-2.5 py-1.5 text-xs font-mono" />
                   <button type="button" (click)="removeRow('env', $index)" class="text-xs text-rose-600 dark:text-rose-400 px-2 cursor-pointer">✕</button>
                 </div>
               }
@@ -778,5 +1289,26 @@
         }
       </div>
     </div>
+  }
+
+  <!-- Quick Environment Variable Inspector & Editor Drawer -->
+  @if (showEnvQuickDrawer()) {
+    <app-env-quick-drawer
+      [environment]="activeEnvironment()"
+      [canEdit]="canEditProject()"
+      [initialMissingVar]="envQuickDrawerMissingVar()"
+      [unresolvedVariables]="unresolvedVariableNames()"
+      (close)="showEnvQuickDrawer.set(false)"
+      (saveEnv)="handleQuickDrawerSave($event)"
+    ></app-env-quick-drawer>
+  }
+
+  <!-- Collection Import Modal (Postman v2.1 / OpenAPI 3.0) -->
+  @if (showImportModal()) {
+    <app-collection-import-modal
+      [projectName]="selectedProject()?.name ?? null"
+      (close)="showImportModal.set(false)"
+      (importSubmit)="handleImportCollection($event)"
+    ></app-collection-import-modal>
   }
 }

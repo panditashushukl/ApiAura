@@ -8,7 +8,7 @@
       </p>
     </div>
 
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2.5">
       <select
         [ngModel]="selectedProjectId()"
         (ngModelChange)="selectProject($event)"
@@ -18,6 +18,20 @@
           <option [value]="proj.id">{{ proj.name }}</option>
         }
       </select>
+
+      <button
+        type="button"
+        (click)="toggleCursorMode()"
+        class="px-3 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer"
+        [ngClass]="
+          cursorMode()
+            ? 'bg-bhagwa-500/15 border-bhagwa-500/35 text-bhagwa'
+            : 'bg-surface border-app text-secondary hover:text-main hover:bg-surface-hover'
+        "
+        title="Switch between offset and O(log N) keyset cursor pagination"
+      >
+        {{ cursorMode() ? '⚡ Keyset Cursor' : 'Offset Paging' }}
+      </button>
 
       @if (currentRole()) {
         <span class="text-[10px] font-bold uppercase px-2 py-1 rounded-lg bg-bhagwa-500/10 text-bhagwa border border-bhagwa-500/25">
@@ -31,11 +45,20 @@
           (click)="exportCsv()"
           class="px-3.5 py-2 bg-bhagwa-600 hover:bg-bhagwa-700 text-white text-xs font-semibold rounded-xl shadow-sm cursor-pointer"
         >
-          Export CSV
+          Export CSV (Async)
         </button>
       }
     </div>
   </div>
+
+  @if (exportJob(); as job) {
+    <div class="px-4 py-2.5 rounded-xl border border-bhagwa-500/25 bg-bhagwa-500/10 text-xs flex flex-wrap items-center justify-between gap-2">
+      <span class="font-semibold text-main">
+        Export Job: <strong class="text-bhagwa">{{ job.status }}</strong> ({{ job.progress }}%)
+      </span>
+      <span class="text-[11px] font-mono text-muted">{{ job.id }}</span>
+    </div>
+  }
 
   <!-- Filter Bar -->
   <div class="bg-surface border border-app rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -75,7 +98,7 @@
     <input
       type="text"
       [ngModel]="filterSearch()"
-      (ngModelChange)="filterSearch.set($event)"
+      (ngModelChange)="onSearchChanged($event)"
       (keyup.enter)="applyFilters()"
       placeholder="Search component or member..."
       class="px-3 py-2 text-xs bg-subtle border border-app rounded-xl text-main"

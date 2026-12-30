@@ -30,7 +30,9 @@ import com.shuklaji.apiaura.workflow.entity.WorkflowStep;
 import com.shuklaji.apiaura.workflow.repository.WorkflowRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -54,6 +56,7 @@ public class WorkflowServiceImpl implements WorkflowService {
     private final HttpExecutionService httpExecutionService;
     private final ObjectMapper objectMapper;
     private final AuditEventPublisher auditPublisher;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional(readOnly = true)
@@ -120,7 +123,9 @@ public class WorkflowServiceImpl implements WorkflowService {
         if (request.getStopOnFailure() != null) {
             workflow.setStopOnFailure(request.getStopOnFailure());
         }
-        if (request.getEnvironmentId() != null) {
+        if (Boolean.TRUE.equals(request.getClearEnvironment())) {
+            workflow.setEnvironment(null);
+        } else if (request.getEnvironmentId() != null) {
             workflow.setEnvironment(resolveProjectEnvironment(projectId, request.getEnvironmentId()));
         }
         if (request.getSteps() != null) {
@@ -156,37 +161,97 @@ public class WorkflowServiceImpl implements WorkflowService {
         );
     }
 
+    private record ExecutionSnapshot(
+            UUID workflowId,
+            String workflowName,
+            UUID projectId,
+            UUID organizationId,
+            boolean stopOnFailure,
+            Map<String, Object> initialVariables,
+            List<StepSnapshot> steps
+    ) {
+    }
+
+    private record StepSnapshot(
+            UUID stepId,
+            int stepOrder,
+            ApiEndpoint api,
+            int delayMs,
+            Integer expectedStatus,
+            boolean continueOnError,
+            Map<String, Object> extractVariables,
+            Map<String, String> headerOverrides,
+            Map<String, String> queryParamOverrides,
+            String bodyOverride
+    ) {
+    }
+
     @Override
-    @Transactional(readOnly = true)
     public WorkflowExecutionResponse execute(UUID workflowId, UUID userId, ExecuteWorkflowRequest request) {
-        Workflow workflow = workflowRepository.findById(workflowId)
-                .orElseThrow(() -> new ResourceNotFoundException("Workflow not found"));
-        UUID projectId = workflow.getProject().getId();
-        projectAccessHelper.requireMember(projectId, userId);
-
         ExecuteWorkflowRequest effectiveReq = request != null ? request : new ExecuteWorkflowRequest();
-        boolean stopOnFailure = effectiveReq.getStopOnFailure() != null
-                ? effectiveReq.getStopOnFailure()
-                : workflow.isStopOnFailure();
+        TransactionTemplate readTx = new TransactionTemplate(transactionManager);
+        readTx.setReadOnly(true);
 
-        Map<String, Object> runtimeVariables = new LinkedHashMap<>(
-                resolveInitialVariables(projectId, effectiveReq.getEnvironmentId(), workflow.getEnvironment())
-        );
+        // Load workflow, steps, and environment variables in a short read-only transaction so
+        // HikariCP connections are released before sleeping or issuing outbound HTTP calls.
+        ExecutionSnapshot snapshot = readTx.execute(status -> {
+            Workflow workflow = workflowRepository.findById(workflowId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Workflow not found"));
+            UUID projectId = workflow.getProject().getId();
+            projectAccessHelper.requireMember(projectId, userId);
 
-        List<WorkflowStep> enabledSteps = workflow.getSteps().stream()
-                .filter(WorkflowStep::isEnabled)
-                .sorted(Comparator.comparingInt(WorkflowStep::getStepOrder))
-                .toList();
+            boolean stopOnFailure = effectiveReq.getStopOnFailure() != null
+                    ? effectiveReq.getStopOnFailure()
+                    : workflow.isStopOnFailure();
 
+            Map<String, Object> initialVars = new LinkedHashMap<>(
+                    resolveInitialVariables(projectId, effectiveReq.getEnvironmentId(), workflow.getEnvironment())
+            );
+
+            List<StepSnapshot> enabledSteps = workflow.getSteps().stream()
+                    .filter(WorkflowStep::isEnabled)
+                    .sorted(Comparator.comparingInt(WorkflowStep::getStepOrder))
+                    .map(s -> {
+                        // Touch lazy associations inside the read transaction
+                        ApiEndpoint api = s.getApi();
+                        api.getId();
+                        api.getName();
+                        api.getMethod();
+                        api.getUrl();
+                        api.getFolder().getProject().getId();
+                        return new StepSnapshot(
+                                s.getId(),
+                                s.getStepOrder(),
+                                api,
+                                s.getDelayMs() != null ? Math.max(0, Math.min(s.getDelayMs(), 10_000)) : 0,
+                                s.getExpectedStatus(),
+                                s.isContinueOnError(),
+                                s.getExtractVariables() != null ? new LinkedHashMap<>(s.getExtractVariables()) : null,
+                                toStringMap(s.getHeaderOverrides()),
+                                toStringMap(s.getQueryParamOverrides()),
+                                s.getBodyOverride()
+                        );
+                    })
+                    .toList();
+
+            UUID orgId = workflow.getProject().getOrganization() != null
+                    ? workflow.getProject().getOrganization().getId()
+                    : null;
+            return new ExecutionSnapshot(
+                    workflow.getId(), workflow.getName(), projectId, orgId, stopOnFailure, initialVars, enabledSteps
+            );
+        });
+
+        Map<String, Object> runtimeVariables = new LinkedHashMap<>(snapshot.initialVariables());
         List<WorkflowStepExecutionResult> results = new ArrayList<>();
         int passedCount = 0;
         int failedCount = 0;
         long totalDurationMs = 0L;
 
-        for (WorkflowStep step : enabledSteps) {
-            if (step.getDelayMs() != null && step.getDelayMs() > 0) {
+        for (StepSnapshot step : snapshot.steps()) {
+            if (step.delayMs() > 0) {
                 try {
-                    Thread.sleep(Math.min(step.getDelayMs(), 10000));
+                    Thread.sleep(step.delayMs());
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     break;
@@ -194,27 +259,27 @@ public class WorkflowServiceImpl implements WorkflowService {
             }
 
             ExecuteSavedApiRequest overrides = new ExecuteSavedApiRequest();
-            overrides.setHeaderOverrides(toStringMap(step.getHeaderOverrides()));
-            overrides.setQueryParamOverrides(toStringMap(step.getQueryParamOverrides()));
-            overrides.setBodyOverride(step.getBodyOverride());
+            overrides.setHeaderOverrides(step.headerOverrides());
+            overrides.setQueryParamOverrides(step.queryParamOverrides());
+            overrides.setBodyOverride(step.bodyOverride());
 
             HttpExecutionResponse execRes = httpExecutionService.executeApiWithVariables(
-                    step.getApi(),
+                    step.api(),
                     runtimeVariables,
                     overrides
             );
             totalDurationMs += execRes.getDurationMs();
 
-            boolean passed = evaluateStepSuccess(execRes, step.getExpectedStatus());
+            boolean passed = evaluateStepSuccess(execRes, step.expectedStatus());
             Map<String, Object> newlyExtracted = extractVariablesFromBody(
                     execRes.getBody(),
-                    step.getExtractVariables(),
+                    step.extractVariables(),
                     runtimeVariables
             );
 
             String error = execRes.getError();
-            if (!passed && error == null && step.getExpectedStatus() != null) {
-                error = "Expected status " + step.getExpectedStatus() + " but got " + execRes.getStatusCode();
+            if (!passed && error == null && step.expectedStatus() != null) {
+                error = "Expected status " + step.expectedStatus() + " but got " + execRes.getStatusCode();
             }
 
             if (passed) {
@@ -224,15 +289,15 @@ public class WorkflowServiceImpl implements WorkflowService {
             }
 
             results.add(WorkflowStepExecutionResult.builder()
-                    .stepId(step.getId())
-                    .stepOrder(step.getStepOrder())
-                    .apiId(step.getApi().getId())
-                    .apiName(step.getApi().getName())
+                    .stepId(step.stepId())
+                    .stepOrder(step.stepOrder())
+                    .apiId(step.api().getId())
+                    .apiName(step.api().getName())
                     .method(execRes.getMethod())
                     .resolvedUrl(execRes.getResolvedUrl())
                     .passed(passed)
                     .statusCode(execRes.getStatusCode())
-                    .expectedStatus(step.getExpectedStatus())
+                    .expectedStatus(step.expectedStatus())
                     .durationMs(execRes.getDurationMs())
                     .sizeBytes(execRes.getSizeBytes())
                     .extractedVariables(newlyExtracted)
@@ -240,19 +305,18 @@ public class WorkflowServiceImpl implements WorkflowService {
                     .error(error)
                     .build());
 
-            if (!passed && !step.isContinueOnError() && stopOnFailure) {
+            if (!passed && !step.continueOnError() && snapshot.stopOnFailure()) {
                 break;
             }
         }
 
-        Project project = workflow.getProject();
         auditPublisher.publishExecution(
-                project.getOrganization() != null ? project.getOrganization().getId() : null,
-                projectId, AuditEntityType.WORKFLOW, workflow.getId(), workflow.getName(),
+                snapshot.organizationId(),
+                snapshot.projectId(), AuditEntityType.WORKFLOW, snapshot.workflowId(), snapshot.workflowName(),
                 userId, null,
                 Map.of(
                         "success", failedCount == 0,
-                        "totalSteps", enabledSteps.size(),
+                        "totalSteps", snapshot.steps().size(),
                         "executedSteps", results.size(),
                         "passedSteps", passedCount,
                         "failedSteps", failedCount,
@@ -261,10 +325,10 @@ public class WorkflowServiceImpl implements WorkflowService {
         );
 
         return WorkflowExecutionResponse.builder()
-                .workflowId(workflow.getId())
-                .workflowName(workflow.getName())
+                .workflowId(snapshot.workflowId())
+                .workflowName(snapshot.workflowName())
                 .success(failedCount == 0)
-                .totalSteps(enabledSteps.size())
+                .totalSteps(snapshot.steps().size())
                 .executedSteps(results.size())
                 .passedSteps(passedCount)
                 .failedSteps(failedCount)
@@ -293,13 +357,13 @@ public class WorkflowServiceImpl implements WorkflowService {
     ) {
         if (overrideEnvId != null) {
             Environment env = resolveProjectEnvironment(projectId, overrideEnvId);
-            return env.getVariables() != null ? env.getVariables() : Map.of();
+            return env.getActiveVariables();
         }
-        if (workflowDefaultEnv != null && workflowDefaultEnv.getVariables() != null) {
-            return workflowDefaultEnv.getVariables();
+        if (workflowDefaultEnv != null) {
+            return workflowDefaultEnv.getActiveVariables();
         }
         return environmentRepository.findByProjectIdAndIsDefaultTrue(projectId)
-                .map(Environment::getVariables)
+                .map(Environment::getActiveVariables)
                 .orElse(Map.of());
     }
 
@@ -317,7 +381,7 @@ public class WorkflowServiceImpl implements WorkflowService {
             step.setApi(api);
             step.setStepOrder(req.getStepOrder() != null ? req.getStepOrder() : i);
             step.setEnabled(req.getEnabled() == null || req.getEnabled());
-            step.setDelayMs(req.getDelayMs() != null ? req.getDelayMs() : 0);
+            step.setDelayMs(req.getDelayMs() != null ? Math.max(0, Math.min(req.getDelayMs(), 10_000)) : 0);
             step.setExpectedStatus(req.getExpectedStatus());
             step.setExtractVariables(req.getExtractVariables());
             step.setHeaderOverrides(req.getHeaderOverrides());

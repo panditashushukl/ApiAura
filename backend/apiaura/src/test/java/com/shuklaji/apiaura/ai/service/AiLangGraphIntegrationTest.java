@@ -36,6 +36,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.output.TokenUsage;
 import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -150,6 +151,16 @@ class AiLangGraphIntegrationTest {
                 "apiSecretToken", "super-secret-value-123"
         ));
         environmentRepository.save(env);
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (testProject != null && testProject.getId() != null) {
+            projectRepository.deleteById(testProject.getId());
+        }
+        if (testUser != null && testUser.getId() != null) {
+            userRepository.deleteById(testUser.getId());
+        }
     }
 
     @Test

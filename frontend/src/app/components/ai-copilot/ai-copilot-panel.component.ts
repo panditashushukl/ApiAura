@@ -31,6 +31,10 @@ export class AiCopilotPanelComponent {
   readonly isStreaming = this.aiChatService.isStreaming;
   readonly streamingText = this.aiChatService.streamingText;
   readonly activeNode = this.aiChatService.activeNode;
+  readonly activeProvider = this.aiChatService.activeProvider;
+  readonly activeModel = this.aiChatService.activeModel;
+  readonly activeCapability = this.aiChatService.activeCapability;
+  readonly activeFallbackUsed = this.aiChatService.activeFallbackUsed;
   readonly errorMessage = this.aiChatService.errorMessage;
 
   readonly pendingActions = computed(() =>

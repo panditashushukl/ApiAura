@@ -41,6 +41,7 @@ export interface EnvironmentDto {
   name: string;
   description?: string | null;
   variables: Record<string, unknown>;
+  disabledVariables?: string[];
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
@@ -51,6 +52,7 @@ export interface CreateEnvironmentPayload {
   name: string;
   description?: string;
   variables?: Record<string, unknown>;
+  disabledVariables?: string[];
   isDefault?: boolean;
 }
 
@@ -58,6 +60,7 @@ export interface UpdateEnvironmentPayload {
   name?: string;
   description?: string;
   variables?: Record<string, unknown>;
+  disabledVariables?: string[];
   isDefault?: boolean;
 }
 
@@ -348,6 +351,36 @@ export interface AuditPageResponse {
   last: boolean;
 }
 
+export interface CursorPageResponse<T> {
+  content: T[];
+  nextCursor: string | null;
+  hasNext: boolean;
+  size: number;
+  sortField: string;
+  sortDirection: string;
+  totalElements?: number | null;
+}
+
+export type AsyncJobStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+
+export interface AsyncJobDto {
+  id: string;
+  projectId?: string | null;
+  jobType: string;
+  status: AsyncJobStatus;
+  progress: number;
+  contentType?: string | null;
+  fileName?: string | null;
+  resultMeta?: Record<string, unknown> | null;
+  errorMessage?: string | null;
+  attemptCount: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  hasDownload: boolean;
+}
+
 export interface KeyValuePair {
   key: string;
   value: string;
@@ -408,6 +441,7 @@ export interface CreateWorkflowPayload {
 
 export interface UpdateWorkflowPayload {
   environmentId?: string | null;
+  clearEnvironment?: boolean;
   name?: string;
   description?: string;
   stopOnFailure?: boolean;

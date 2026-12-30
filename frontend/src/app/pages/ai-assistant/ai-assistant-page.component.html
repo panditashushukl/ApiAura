@@ -8,7 +8,7 @@
       <div>
         <h1 class="text-lg font-bold text-main">AI Engineering Assistant</h1>
         <p class="text-xs text-secondary">
-          Stateful LangGraph4j &amp; Gemini copilot with PostgreSQL checkpoints and risk-tiered confirmation gates.
+          Dual-provider LangGraph4j copilot (Groq + Google Gemini free-tier-first) with PostgreSQL checkpoints and risk-tiered confirmation gates.
         </p>
       </div>
     </div>
@@ -45,6 +45,15 @@
       >
         + New Session
       </button>
+
+      @if (authService.isSuperAdmin()) {
+        <a
+          routerLink="/ai/usage"
+          class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-surface border border-app text-secondary hover:text-main hover:bg-surface-hover transition-colors"
+        >
+          Usage &amp; Health →
+        </a>
+      }
     </div>
   </div>
 

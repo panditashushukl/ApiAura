@@ -6,6 +6,7 @@ import { ThemeService } from '../../core/services/theme.service';
 import { AuthModalService } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
+import { LayoutService } from '../../core/services/layout.service';
 import { UserOrganizationInfo } from '../../core/models/auth.models';
 import { LogoComponent } from '../logo/logo';
 
@@ -22,6 +23,7 @@ export class TopbarComponent {
   private readonly authModalService = inject(AuthModalService);
   readonly authService = inject(AuthService);
   readonly workspaceService = inject(WorkspaceService);
+  readonly layoutService = inject(LayoutService);
 
   readonly isDark = this.themeService.isDark;
   readonly currentUser = this.authService.currentUser;
@@ -106,6 +108,9 @@ export class TopbarComponent {
     if (this.authService.isAdmin()) {
       items.push({ label: 'Admin Dashboard', desc: 'Users, roles & RBAC governance', route: '/admin' });
       items.push({ label: 'Change Logs', desc: 'Track changes across components (Admin)', route: '/activity-logs' });
+    }
+    if (this.authService.isSuperAdmin()) {
+      items.push({ label: 'AI Usage & Health', desc: 'Groq & Gemini quotas, routing & fallbacks', route: '/ai/usage' });
     }
     return q ? items.filter((i) => i.label.toLowerCase().includes(q) || i.desc.toLowerCase().includes(q)) : items;
   });

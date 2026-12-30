@@ -1,8 +1,12 @@
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { forkJoin } from 'rxjs';
 import { AiCopilotPanelComponent } from '../../components/ai-copilot/ai-copilot-panel.component';
 import { LogoComponent } from '../../components/logo/logo';
+import { CollectionImportModalComponent } from './components/collection-import-modal.component';
+import { EnvQuickDrawerComponent } from './components/env-quick-drawer.component';
+import { EnvUrlInputComponent } from './components/env-url-input.component';
 import {
   ActivityAuditLogDto,
   ApiEndpointDto,
@@ -23,7 +27,7 @@ import { AuthModalService } from '../../core/services/auth-modal.service';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 
-type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'tests';
+type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'tests' | 'response';
 type ResponseTab = 'body' | 'headers' | 'scripts';
 type AuthType = 'NONE' | 'BEARER' | 'BASIC' | 'API_KEY';
 
@@ -51,7 +55,15 @@ export interface RequestTabState {
 @Component({
   selector: 'app-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, LogoComponent, AiCopilotPanelComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    LogoComponent,
+    AiCopilotPanelComponent,
+    EnvUrlInputComponent,
+    EnvQuickDrawerComponent,
+    CollectionImportModalComponent,
+  ],
   templateUrl: './workspace.component.html',
 })
 export class WorkspaceComponent implements OnInit {
@@ -142,6 +154,19 @@ export class WorkspaceComponent implements OnInit {
   readonly isFullScreen = signal<boolean>(false);
   readonly showAiCopilot = signal<boolean>(false);
 
+  // Dynamic badge/state signals for icon-driven request tabs and toolbar
+  readonly activeParamCount = computed(
+    () => this.paramRows().filter((r) => r.enabled && r.key.trim().length > 0).length,
+  );
+  readonly activeHeaderCount = computed(
+    () => this.headerRows().filter((r) => r.enabled && r.key.trim().length > 0).length,
+  );
+  readonly hasBodyContent = computed(() => this.bodyText().trim().length > 0);
+  readonly hasAuthConfigured = computed(() => this.authType() !== 'NONE');
+  readonly activeTabDirty = computed(
+    () => this.openTabs().find((t) => t.tabId === this.activeTabId())?.dirty ?? false,
+  );
+
   readonly aiExecutionSummary = computed<string | null>(() => {
     const res = this.executionResponse();
     if (!res) return null;
@@ -162,6 +187,7 @@ export class WorkspaceComponent implements OnInit {
   // Code Snippet Modal
   readonly showCodeModal = signal<boolean>(false);
   readonly codeSnippetLang = signal<'curl' | 'fetch' | 'java'>('curl');
+  readonly codeSnippetResolved = signal<boolean>(true);
 
   // Entity Change History Drawer
   readonly showEntityHistoryDrawer = signal<boolean>(false);
@@ -194,20 +220,119 @@ export class WorkspaceComponent implements OnInit {
   ]);
   readonly envFormDefault = signal<boolean>(false);
 
-  readonly detectedUrlVariables = computed(() => {
-    const matches = this.url().matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*}}/g);
-    const vars = this.activeEnvironment()?.variables || {};
-    const seen = new Set<string>();
-    const list: { name: string; resolved: string | null }[] = [];
-    for (const m of matches) {
-      const name = m[1];
-      if (seen.has(name)) continue;
-      seen.add(name);
-      const val = vars[name];
-      list.push({ name, resolved: val != null ? String(val) : null });
+  // Postman-style Quick Env Drawer, Inline Missing Variable Add, Field Suggestions & Collection Import
+  readonly showEnvQuickDrawer = signal<boolean>(false);
+  readonly envQuickDrawerMissingVar = signal<string | null>(null);
+  readonly showImportModal = signal<boolean>(false);
+  readonly quickAddVarName = signal<string | null>(null);
+  readonly quickAddVarValue = signal<string>('');
+  readonly quickAddEnvName = signal<string>('Default');
+  readonly fieldVarSuggest = signal<{
+    field: 'body' | 'param' | 'header' | 'authToken' | 'authApiKey';
+    index?: number;
+    part?: 'key' | 'value';
+    query: string;
+    cursor: number;
+  } | null>(null);
+
+  readonly activeEnvVariables = computed<Record<string, unknown>>(() => {
+    const env = this.activeEnvironment();
+    const vars = env?.variables || {};
+    const disabled = new Set(env?.disabledVariables || []);
+    const active: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(vars)) {
+      if (!disabled.has(key)) {
+        active[key] = val;
+      }
     }
-    return list;
+    return active;
   });
+
+  readonly activeEnvDisabledSet = computed(
+    () => new Set(this.activeEnvironment()?.disabledVariables || []),
+  );
+
+  readonly activeEnvEntries = computed(() =>
+    Object.entries(this.activeEnvVariables()).map(([key, val]) => ({
+      key,
+      value: val != null ? String(val) : '',
+    })),
+  );
+
+  readonly activeEnvVarCount = computed(() => this.activeEnvEntries().length);
+  readonly totalEnvVarCount = computed(() => Object.keys(this.activeEnvironment()?.variables || {}).length);
+
+  readonly filteredFieldSuggestions = computed(() => {
+    const state = this.fieldVarSuggest();
+    if (!state) return [];
+    const q = state.query.trim().toLowerCase();
+    const all = this.activeEnvEntries();
+    return q ? all.filter((e) => e.key.toLowerCase().includes(q)) : all;
+  });
+
+  readonly resolvedUrlPreview = computed(() => {
+    const raw = this.url();
+    if (!raw.includes('{{')) return null;
+    const vars = this.activeEnvVariables();
+    return raw.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*}}/g, (whole, name: string) =>
+      Object.prototype.hasOwnProperty.call(vars, name) && vars[name] != null
+        ? String(vars[name])
+        : whole,
+    );
+  });
+
+  readonly detectedUrlVariables = computed(() => {
+    const activeVars = this.activeEnvVariables();
+    const allVars = this.activeEnvironment()?.variables || {};
+    const disabled = this.activeEnvDisabledSet();
+    const found = new Map<string, Set<string>>();
+
+    const scan = (text: string | null | undefined, source: string) => {
+      if (!text) return;
+      for (const m of text.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*}}/g)) {
+        const name = m[1];
+        if (!found.has(name)) found.set(name, new Set());
+        found.get(name)!.add(source);
+      }
+    };
+
+    scan(this.url(), 'URL');
+    for (const row of this.paramRows()) {
+      if (row.enabled) {
+        scan(row.key, 'Param');
+        scan(row.value, 'Param');
+      }
+    }
+    for (const row of this.headerRows()) {
+      if (row.enabled) {
+        scan(row.key, 'Header');
+        scan(row.value, 'Header');
+      }
+    }
+    scan(this.bodyText(), 'Body');
+    if (this.authType() === 'BEARER') scan(this.authToken(), 'Auth');
+    if (this.authType() === 'API_KEY') scan(this.authApiKeyValue(), 'Auth');
+
+    return Array.from(found.entries()).map(([name, sources]) => {
+      const hasActive = Object.prototype.hasOwnProperty.call(activeVars, name) && activeVars[name] != null;
+      const isInactive =
+        !hasActive &&
+        disabled.has(name) &&
+        Object.prototype.hasOwnProperty.call(allVars, name);
+      return {
+        name,
+        resolved: hasActive ? String(activeVars[name]) : null,
+        inactive: isInactive,
+        sources: Array.from(sources),
+      };
+    });
+  });
+
+  readonly unresolvedVariableNames = computed(() =>
+    this.detectedUrlVariables()
+      .filter((v) => v.resolved === null)
+      .map((v) => v.name),
+  );
 
   readonly formattedResponseBody = computed(() => {
     const res = this.executionResponse();
@@ -238,30 +363,86 @@ export class WorkspaceComponent implements OnInit {
   });
 
   readonly generatedCodeSnippet = computed(() => {
+    const resolveEnabled = this.codeSnippetResolved();
+    const activeVars = this.activeEnvVariables();
+    const interpolate = (input: string): string => {
+      if (!resolveEnabled || !input) return input;
+      return input.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*}}/g, (whole, name: string) =>
+        Object.prototype.hasOwnProperty.call(activeVars, name) && activeVars[name] != null
+          ? String(activeVars[name])
+          : whole,
+      );
+    };
+
     const m = this.method();
-    const u = this.url().trim() || 'http://localhost:8080';
-    const headers = this.rowsToMap(this.headerRows());
-    const body = this.bodyText().trim();
+    const baseRaw = (this.url().trim() || 'http://localhost:8080');
+    const resolvedBase = interpolate(baseRaw);
+
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.rowsToMap(this.headerRows()))) {
+      headers[interpolate(k)] = interpolate(v);
+    }
+
+    const params: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.rowsToMap(this.paramRows()))) {
+      params[interpolate(k)] = interpolate(v);
+    }
+
+    // Include Auth configuration in generated snippet
+    const auth = this.authType();
+    if (auth === 'BEARER' && this.authToken().trim()) {
+      headers['Authorization'] ??= `Bearer ${interpolate(this.authToken().trim())}`;
+    } else if (auth === 'BASIC') {
+      const rawUser = interpolate(this.authUsername());
+      const rawPass = interpolate(this.authPassword());
+      headers['Authorization'] ??= `Basic ${btoa(`${rawUser}:${rawPass}`)}`;
+    } else if (auth === 'API_KEY' && this.authApiKeyName().trim()) {
+      const key = interpolate(this.authApiKeyName().trim());
+      const val = interpolate(this.authApiKeyValue());
+      if (this.authApiKeyIn() === 'QUERY') {
+        params[key] ??= val;
+      } else {
+        headers[key] ??= val;
+      }
+    }
+
+    let u = resolvedBase;
+    const paramEntries = Object.entries(params);
+    if (paramEntries.length > 0) {
+      const sep = u.includes('?') ? '&' : '?';
+      const qs = paramEntries
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+        .join('&');
+      u = `${u}${sep}${qs}`;
+    }
+
+    const body = interpolate(this.bodyText().trim());
     const lang = this.codeSnippetLang();
 
     if (lang === 'curl') {
       const hdrFlags = Object.entries(headers)
-        .map(([k, v]) => `  -H '${k}: ${v}'`)
+        .map(([k, v]) => `  -H '${k.replace(/'/g, "'\\''")}: ${v.replace(/'/g, "'\\''")}'`)
         .join(' \\\n');
-      const bodyFlag = body && m !== 'GET' && m !== 'HEAD' ? ` \\\n  -d '${body.replace(/'/g, "\\'")}'` : '';
-      return `curl -X ${m} '${u}'${hdrFlags ? ' \\\n' + hdrFlags : ''}${bodyFlag}`;
+      const bodyFlag =
+        body && m !== 'GET' && m !== 'HEAD' ? ` \\\n  -d '${body.replace(/'/g, "'\\''")}'` : '';
+      return `curl -X ${m} '${u.replace(/'/g, "'\\''")}'${hdrFlags ? ' \\\n' + hdrFlags : ''}${bodyFlag}`;
     }
 
     if (lang === 'fetch') {
       const opts: Record<string, unknown> = { method: m, headers };
       if (body && m !== 'GET' && m !== 'HEAD') opts['body'] = body;
-      return `fetch('${u}', ${JSON.stringify(opts, null, 2)})\n  .then(res => res.json())\n  .then(console.log);`;
+      return `fetch('${u.replace(/'/g, "\\'")}', ${JSON.stringify(opts, null, 2)})\n  .then(res => res.json())\n  .then(console.log);`;
     }
 
+    const escJava = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const hdrLines = Object.entries(headers)
-      .map(([k, v]) => `    .header("${k}", "${v}")`)
+      .map(([k, v]) => `    .header("${escJava(k)}", "${escJava(v)}")`)
       .join('\n');
-    return `HttpRequest request = HttpRequest.newBuilder()\n    .uri(URI.create("${u}"))\n${hdrLines ? hdrLines + '\n' : ''}    .method("${m}", ${body ? 'HttpRequest.BodyPublishers.ofString(...)' : 'HttpRequest.BodyPublishers.noBody()'})\n    .build();`;
+    const javaBody =
+      body && m !== 'GET' && m !== 'HEAD'
+        ? `HttpRequest.BodyPublishers.ofString("${escJava(body)}")`
+        : 'HttpRequest.BodyPublishers.noBody()';
+    return `HttpRequest request = HttpRequest.newBuilder()\n    .uri(URI.create("${escJava(u)}"))\n${hdrLines ? hdrLines + '\n' : ''}    .method("${m}", ${javaBody})\n    .build();`;
   });
 
   constructor() {
@@ -311,8 +492,19 @@ export class WorkspaceComponent implements OnInit {
 
   @HostListener('window:keydown.escape')
   onEscapeKey(): void {
-    if (this.isFullScreen()) this.isFullScreen.set(false);
-    if (this.showCodeModal()) this.showCodeModal.set(false);
+    if (this.showEnvQuickDrawer()) {
+      this.showEnvQuickDrawer.set(false);
+    } else if (this.showImportModal()) {
+      this.showImportModal.set(false);
+    } else if (this.quickAddVarName()) {
+      this.cancelInlineQuickAdd();
+    } else if (this.fieldVarSuggest()) {
+      this.fieldVarSuggest.set(null);
+    } else if (this.showCodeModal()) {
+      this.showCodeModal.set(false);
+    } else if (this.isFullScreen()) {
+      this.isFullScreen.set(false);
+    }
   }
 
   @HostListener('window:mousemove', ['$event'])
@@ -441,6 +633,7 @@ export class WorkspaceComponent implements OnInit {
     const tab = this.createBlankTab();
     this.openTabs.update((tabs) => [...tabs, tab]);
     this.loadTabState(tab);
+    this.activeRequestTab.set('response');
   }
 
   closeTab(tabId: string, event: Event): void {
@@ -510,13 +703,25 @@ export class WorkspaceComponent implements OnInit {
   }
 
   loadFolders(projectId: string): void {
-    this.workspaceService.getFolders(projectId).subscribe({
-      next: (list) => {
-        this.folders.set(list);
-        this.expandedFolderIds.set(new Set(list.map((f) => f.id)));
-        list.forEach((folder) => this.loadApisForFolder(folder.id));
+    forkJoin({
+      folders: this.workspaceService.getFolders(projectId),
+      apis: this.workspaceService.getApisByProject(projectId),
+    }).subscribe({
+      next: ({ folders, apis }) => {
+        if (this.selectedProjectId() !== projectId) return;
+        const grouped: Record<string, ApiEndpointDto[]> = {};
+        for (const api of apis) {
+          (grouped[api.folderId] ??= []).push(api);
+        }
+        this.folders.set(folders);
+        this.expandedFolderIds.set(new Set(folders.map((f) => f.id)));
+        this.apisByFolder.set(grouped);
       },
-      error: () => this.folders.set([]),
+      error: () => {
+        if (this.selectedProjectId() !== projectId) return;
+        this.folders.set([]);
+        this.apisByFolder.set({});
+      },
     });
   }
 
@@ -564,6 +769,7 @@ export class WorkspaceComponent implements OnInit {
     };
     this.openTabs.update((tabs) => [...tabs, tab]);
     this.loadTabState(tab);
+    this.activeRequestTab.set('response');
   }
 
   toggleFolder(folderId: string): void {
@@ -648,6 +854,7 @@ export class WorkspaceComponent implements OnInit {
 
     this.isSending.set(true);
     this.errorMessage.set(null);
+    this.activeRequestTab.set('response');
 
     const headers = this.rowsToMap(this.headerRows());
     const queryParams = this.rowsToMap(this.paramRows());
@@ -918,12 +1125,256 @@ export class WorkspaceComponent implements OnInit {
     this.showEnvModal.set(true);
   }
 
+  openQuickEnvDrawer(missingVar: string | null = null): void {
+    this.envQuickDrawerMissingVar.set(missingVar);
+    this.showEnvQuickDrawer.set(true);
+  }
+
+  openInlineQuickAdd(varName: string): void {
+    const trimmed = varName.trim();
+    if (!trimmed) return;
+    this.quickAddVarName.set(trimmed);
+    this.quickAddVarValue.set('');
+    this.quickAddEnvName.set(this.activeEnvironment()?.name || 'Default');
+  }
+
+  cancelInlineQuickAdd(): void {
+    this.quickAddVarName.set(null);
+    this.quickAddVarValue.set('');
+  }
+
+  submitInlineQuickAdd(): void {
+    if (!this.canEditProject()) return;
+    const projectId = this.selectedProjectId();
+    const varName = this.quickAddVarName()?.trim();
+    const varValue = this.quickAddVarValue();
+    if (!projectId || !varName) return;
+
+    const targetName = this.quickAddEnvName().trim() || 'Default';
+    const env =
+      this.activeEnvironment() ??
+      this.environments().find((e) => e.name.toLowerCase() === targetName.toLowerCase()) ??
+      null;
+    if (env) {
+      const updatedVars: Record<string, unknown> = { ...(env.variables || {}), [varName]: varValue };
+      const nextDisabled = (env.disabledVariables || []).filter((k) => k !== varName);
+      this.workspaceService
+        .updateEnvironment(env.id, {
+          name: env.name,
+          variables: updatedVars,
+          disabledVariables: nextDisabled,
+          isDefault: env.isDefault,
+        })
+        .subscribe({
+          next: (updated) => {
+            this.environments.update((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+            this.selectedEnvironmentId.set(updated.id);
+            this.cancelInlineQuickAdd();
+            this.showStatus(`Added {{${varName}}} to ${updated.name}`);
+          },
+          error: (err) => this.showError(err?.error?.message || 'Failed to add environment variable'),
+        });
+    } else {
+      this.workspaceService
+        .createEnvironment({
+          projectId,
+          name: targetName,
+          variables: { [varName]: varValue },
+          isDefault: this.environments().length === 0,
+        })
+        .subscribe({
+          next: (created) => {
+            this.environments.update((prev) => [...prev, created]);
+            this.selectedEnvironmentId.set(created.id);
+            this.cancelInlineQuickAdd();
+            this.showStatus(`Created "${created.name}" with {{${varName}}}`);
+          },
+          error: (err) => this.showError(err?.error?.message || 'Failed to create environment'),
+        });
+    }
+  }
+
+  enableEnvVariable(varName: string): void {
+    if (!this.canEditProject()) return;
+    const env = this.activeEnvironment();
+    if (!env) return;
+    const nextDisabled = (env.disabledVariables || []).filter((k) => k !== varName);
+    this.workspaceService
+      .updateEnvironment(env.id, {
+        name: env.name,
+        variables: env.variables,
+        disabledVariables: nextDisabled,
+        isDefault: env.isDefault,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.environments.update((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+          this.showStatus(`Activated {{${varName}}} in ${updated.name}`);
+        },
+        error: (err) => this.showError(err?.error?.message || 'Failed to activate variable'),
+      });
+  }
+
+  handleQuickDrawerSave(payload: {
+    id: string | null;
+    name: string;
+    isDefault: boolean;
+    variables: Record<string, string>;
+    disabledVariables: string[];
+  }): void {
+    if (!this.canEditProject()) return;
+    const projectId = this.selectedProjectId();
+    if (!projectId) return;
+
+    if (payload.id) {
+      this.workspaceService
+        .updateEnvironment(payload.id, {
+          name: payload.name,
+          variables: payload.variables,
+          disabledVariables: payload.disabledVariables,
+          isDefault: payload.isDefault,
+        })
+        .subscribe({
+          next: (updated) => {
+            this.environments.update((prev) =>
+              prev.map((e) => {
+                if (e.id === updated.id) return updated;
+                return updated.isDefault ? { ...e, isDefault: false } : e;
+              }),
+            );
+            this.showEnvQuickDrawer.set(false);
+            this.showStatus(`Updated variables in ${updated.name}`);
+          },
+          error: (err) => this.showError(err?.error?.message || 'Failed to save variables'),
+        });
+    } else {
+      this.workspaceService
+        .createEnvironment({
+          projectId,
+          name: payload.name,
+          variables: payload.variables,
+          disabledVariables: payload.disabledVariables,
+          isDefault: payload.isDefault,
+        })
+        .subscribe({
+          next: (created) => {
+            this.environments.update((prev) => [
+              ...(created.isDefault ? prev.map((e) => ({ ...e, isDefault: false })) : prev),
+              created,
+            ]);
+            this.selectedEnvironmentId.set(created.id);
+            this.showEnvQuickDrawer.set(false);
+            this.showStatus(`Created environment "${created.name}"`);
+          },
+          error: (err) => this.showError(err?.error?.message || 'Failed to create environment'),
+        });
+    }
+  }
+
+  // Export & Import Collection directly from Workbench
+  exportActiveCollection(): void {
+    const project = this.selectedProject();
+    if (!project) {
+      this.showError('Select a project first to export its collection');
+      return;
+    }
+    this.workspaceService.exportCollection(project.id).subscribe({
+      next: (data) => {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${project.name.toLowerCase().replace(/\s+/g, '-')}-postman.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.showStatus(`Exported ${project.name} collection`);
+      },
+      error: (err) => this.showError(err?.error?.message || 'Failed to export collection'),
+    });
+  }
+
+  handleImportCollection(payload: { format: 'POSTMAN' | 'OPENAPI'; content: string }): void {
+    const projectId = this.selectedProjectId();
+    if (!projectId) {
+      this.showError('Select a project first to import into');
+      return;
+    }
+    this.workspaceService.importCollection(projectId, payload.format, payload.content).subscribe({
+      next: (res) => {
+        this.showImportModal.set(false);
+        this.loadFolders(projectId);
+        this.showStatus(`Imported ${res.foldersCreated} folder(s) and ${res.apisCreated} API(s)`);
+      },
+      error: (err) => this.showError(err?.error?.message || 'Import failed — check JSON format'),
+    });
+  }
+
+  // Variable suggestions while typing {{ in Params, Headers, Body, Auth
+  onFieldVarCheck(
+    field: 'body' | 'param' | 'header' | 'authToken' | 'authApiKey',
+    event: Event,
+    index?: number,
+    part?: 'key' | 'value',
+  ): void {
+    const el = event.target as HTMLInputElement | HTMLTextAreaElement;
+    const cursor = el.selectionStart ?? el.value.length;
+    const before = el.value.slice(0, cursor);
+    const match = before.match(/\{\{\s*([a-zA-Z0-9_.-]*)$/);
+    if (match) {
+      this.fieldVarSuggest.set({ field, index, part, query: match[1] ?? '', cursor });
+    } else {
+      this.fieldVarSuggest.set(null);
+    }
+  }
+
+  applyFieldSuggestion(varKey: string): void {
+    const state = this.fieldVarSuggest();
+    if (!state) return;
+
+    const replaceAt = (text: string): string => {
+      const before = text.slice(0, state.cursor);
+      const start = before.lastIndexOf('{{');
+      if (start < 0) return text + `{{${varKey}}}`;
+      const after = text.slice(state.cursor);
+      const hasClose = after.startsWith('}}');
+      return text.slice(0, start) + `{{${varKey}}}` + (hasClose ? after.slice(2) : after);
+    };
+
+    if (state.field === 'body') {
+      this.bodyText.set(replaceAt(this.bodyText()));
+    } else if (state.field === 'authToken') {
+      this.authToken.set(replaceAt(this.authToken()));
+    } else if (state.field === 'authApiKey') {
+      this.authApiKeyValue.set(replaceAt(this.authApiKeyValue()));
+    } else if (state.field === 'param' && state.index !== undefined && state.part) {
+      this.paramRows.update((rows) =>
+        rows.map((r, i) =>
+          i === state.index ? { ...r, [state.part!]: replaceAt(r[state.part!]) } : r,
+        ),
+      );
+    } else if (state.field === 'header' && state.index !== undefined && state.part) {
+      this.headerRows.update((rows) =>
+        rows.map((r, i) =>
+          i === state.index ? { ...r, [state.part!]: replaceAt(r[state.part!]) } : r,
+        ),
+      );
+    }
+    this.markDirty();
+    this.fieldVarSuggest.set(null);
+  }
+
   editEnvironment(env: EnvironmentDto): void {
     if (!this.canEditProject()) return;
     this.editingEnvId.set(env.id);
     this.envFormName.set(env.name);
     this.envFormDefault.set(env.isDefault);
-    this.envFormVars.set(this.mapToRows(env.variables));
+    const disabled = new Set(env.disabledVariables || []);
+    const entries = Object.entries(env.variables || {}).map(([key, val]) => ({
+      key,
+      value: val != null ? String(val) : '',
+      enabled: !disabled.has(key),
+    }));
+    this.envFormVars.set(entries.length > 0 ? entries : [{ key: '', value: '', enabled: true }]);
   }
 
   resetEnvForm(): void {
@@ -939,12 +1390,23 @@ export class WorkspaceComponent implements OnInit {
     const name = this.envFormName().trim();
     if (!projectId || !name) return;
 
+    const variables: Record<string, string> = {};
+    const disabledVariables: string[] = [];
+    for (const row of this.envFormVars()) {
+      const k = row.key.trim();
+      if (k) {
+        variables[k] = row.value;
+        if (!row.enabled) disabledVariables.push(k);
+      }
+    }
+
     const editId = this.editingEnvId();
     if (editId) {
       this.workspaceService
         .updateEnvironment(editId, {
           name,
-          variables: this.rowsToMap(this.envFormVars()),
+          variables,
+          disabledVariables,
           isDefault: this.envFormDefault(),
         })
         .subscribe({
@@ -960,7 +1422,8 @@ export class WorkspaceComponent implements OnInit {
         .createEnvironment({
           projectId,
           name,
-          variables: this.rowsToMap(this.envFormVars()),
+          variables,
+          disabledVariables,
           isDefault: this.envFormDefault(),
         })
         .subscribe({

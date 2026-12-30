@@ -15,8 +15,14 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -46,6 +52,30 @@ public class Environment extends BaseEntity {
     @Column(columnDefinition = "jsonb", nullable = false)
     private Map<String, Object> variables = new HashMap<>();
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "disabled_variables", columnDefinition = "jsonb", nullable = false)
+    private List<String> disabledVariables = new ArrayList<>();
+
     @Column(name = "is_default", nullable = false)
     private boolean isDefault = false;
+
+    /**
+     * Returns only active (non-disabled) variables for request/workflow interpolation.
+     */
+    public Map<String, Object> getActiveVariables() {
+        if (variables == null || variables.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        if (disabledVariables == null || disabledVariables.isEmpty()) {
+            return variables;
+        }
+        Set<String> disabled = new HashSet<>(disabledVariables);
+        Map<String, Object> active = new LinkedHashMap<>();
+        variables.forEach((k, v) -> {
+            if (!disabled.contains(k)) {
+                active.put(k, v);
+            }
+        });
+        return active;
+    }
 }

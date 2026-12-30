@@ -48,3 +48,15 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+.subnav-scroll-mask {
+  mask-image: linear-gradient(to right, black 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 88%, transparent 100%);
+}
+
+@media (min-width: 640px) {
+  .subnav-scroll-mask {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}

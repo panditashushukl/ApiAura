@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface ApiEndpointRepository extends JpaRepository<ApiEndpoint, UUID> {
 
     List<ApiEndpoint> findAllByFolderIdOrderBySortOrderAsc(UUID folderId);
+
+    List<ApiEndpoint> findAllByFolderProjectIdOrderBySortOrderAsc(UUID projectId);
 }

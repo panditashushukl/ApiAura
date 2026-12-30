@@ -1,12 +1,26 @@
 <header
-  class="h-16 w-full border-b border-app bg-surface px-6 flex items-center justify-between z-20"
+  class="relative h-16 w-full border-b border-app bg-surface/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 z-30 shrink-0"
 >
-  <!-- Left Side: Brand Identity + Organisation Switcher -->
-  <div class="flex items-center gap-3.5">
+  <!-- Left Side: Mobile Drawer Toggle + Brand Identity + Switchers -->
+  <div class="flex items-center gap-2 sm:gap-3.5 min-w-0">
+    @if (authService.isAuthenticated()) {
+      <button
+        type="button"
+        (click)="layoutService.toggleMobileSidebar()"
+        class="lg:hidden p-2 rounded-xl border border-app bg-surface hover:bg-surface-hover text-secondary hover:text-main transition-colors cursor-pointer shrink-0"
+        aria-label="Toggle navigation menu"
+        id="btn-mobile-menu"
+      >
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+    }
+
     <button
       type="button"
       (click)="goHome()"
-      class="cursor-pointer rounded-xl focus:outline-none focus:ring-2 focus:ring-bhagwa-500/30"
+      class="cursor-pointer rounded-xl focus:outline-none focus:ring-2 focus:ring-bhagwa-500/30 shrink-0"
       title="ApiAura Home"
       aria-label="Go to ApiAura home"
     >
@@ -82,7 +96,7 @@
       <div class="h-5 w-px bg-app hidden sm:block"></div>
 
       <!-- Global Project Switcher -->
-      <div class="relative" id="project-switcher-container">
+      <div class="relative hidden sm:block" id="project-switcher-container">
         <button
           type="button"
           (click)="toggleProjectMenu()"
@@ -163,7 +177,7 @@
   }
 
   <!-- Right Actions: Dark/Light Mode Toggle, and either Login+Signup OR User Circle Avatar -->
-  <div class="flex items-center gap-3">
+  <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
     <!-- Dark / Light Toggle Button -->
     <button
       type="button"
@@ -276,7 +290,7 @@
       <button
         type="button"
         (click)="openLogin()"
-        class="px-4 py-2 text-sm font-medium rounded-xl border border-app bg-surface text-text-secondary hover:text-text-main hover:bg-surface-hover hover:border-bhagwa-500/40 transition-all cursor-pointer"
+        class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-xl border border-app bg-surface text-text-secondary hover:text-text-main hover:bg-surface-hover hover:border-bhagwa-500/40 transition-all cursor-pointer whitespace-nowrap"
       >
         Login
       </button>
@@ -285,7 +299,7 @@
       <button
         type="button"
         (click)="openRegister()"
-        class="btn-bhagwa px-4 py-2 text-sm font-semibold rounded-xl shadow-sm shadow-bhagwa-600/25 transition-all cursor-pointer"
+        class="btn-bhagwa px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm shadow-bhagwa-600/25 transition-all cursor-pointer whitespace-nowrap"
       >
         Signup
       </button>

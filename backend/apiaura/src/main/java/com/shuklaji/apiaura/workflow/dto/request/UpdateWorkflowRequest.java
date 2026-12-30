@@ -14,6 +14,9 @@ public class UpdateWorkflowRequest {
 
     private UUID environmentId;
 
+    /** Set to true to explicitly clear the assigned environment back to Project Default / None. */
+    private Boolean clearEnvironment;
+
     @Size(max = 150, message = "Workflow name must be at most 150 characters")
     private String name;
 

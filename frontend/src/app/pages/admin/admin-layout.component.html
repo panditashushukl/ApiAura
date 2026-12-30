@@ -1,9 +1,19 @@
-<div class="h-full flex-1 flex flex-col p-4 sm:p-6 bg-app overflow-y-auto min-h-0">
+<div class="h-full flex-1 flex flex-col bg-app overflow-y-auto min-h-0">
+  @if (!showDetailsView()) {
+    <app-page-header
+      title="Admin Console"
+      subtitle="Manage users, RBAC roles, fine-grained permissions, and organisations."
+      icon="🛡"
+      [breadcrumbs]="breadcrumbs"
+    ></app-page-header>
+  }
+
+  <div class="flex-1 flex flex-col p-4 sm:p-6 min-h-0">
   @if (!showDetailsView()) {
     <!-- Controls Bar -->
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
       <!-- Switchable Slice Tabs -->
-      <div class="inline-flex items-center p-1 bg-subtle border border-app rounded-xl shrink-0" role="tablist">
+      <div class="inline-flex flex-wrap items-center p-1 bg-subtle border border-app rounded-xl shrink-0" role="tablist">
         <!-- Users Tab -->
         <button
           type="button"
@@ -220,5 +230,6 @@
 
   <!-- Main Content Slot -->
   <ng-content></ng-content>
+  </div>
 </div>
 

@@ -36,6 +36,12 @@ public class ApiEndpointController {
         return ApiResponse.success(apiEndpointService.getByFolder(folderId, SecurityUtils.getCurrentUserId()));
     }
 
+    @GetMapping("/project/{projectId}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<List<ApiEndpointResponse>> getByProject(@PathVariable UUID projectId) {
+        return ApiResponse.success(apiEndpointService.getByProject(projectId, SecurityUtils.getCurrentUserId()));
+    }
+
     @GetMapping("/{apiId}")
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<ApiEndpointResponse> getById(@PathVariable UUID apiId) {

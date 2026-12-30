@@ -25,7 +25,8 @@ import com.shuklaji.apiaura.script.service.ScriptExecutionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -64,22 +65,52 @@ public class HttpExecutionServiceImpl implements HttpExecutionService {
     private final ExecutionLogRepository executionLogRepository;
     private final AuditEventPublisher auditPublisher;
     private final UrlSecurityValidator urlSecurityValidator;
+    private final PlatformTransactionManager transactionManager;
+
+    private record AdHocContext(UUID projectId, Map<String, Object> variables) {}
+
+    private record SavedApiSnapshot(
+            UUID apiId,
+            String apiName,
+            UUID projectId,
+            UUID organizationId,
+            String projectBaseUrl,
+            HttpMethod method,
+            String rawUrl,
+            Map<String, String> headers,
+            Map<String, String> queryParams,
+            Map<String, Object> authConfig,
+            String body,
+            Map<String, Object> variables,
+            List<Script> preScripts,
+            List<Script> postScripts
+    ) {}
+
+    private TransactionTemplate readOnlyTx() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setReadOnly(true);
+        return tx;
+    }
 
     @Override
-    @Transactional
     public HttpExecutionResponse execute(UUID userId, ExecuteHttpRequest request) {
-        Map<String, Object> variables = new LinkedHashMap<>();
-        UUID projectId = request.getProjectId();
-
-        if (request.getEnvironmentId() != null) {
-            Environment env = environmentRepository.findById(request.getEnvironmentId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Environment not found"));
-            projectAccessHelper.requireMember(env.getProject().getId(), userId);
-            projectId = env.getProject().getId();
-            if (env.getVariables() != null) {
-                variables.putAll(env.getVariables());
+        // Keep DB connection strictly scoped to the environment lookup; release before blocking HTTP I/O.
+        AdHocContext context = readOnlyTx().execute(status -> {
+            Map<String, Object> vars = new LinkedHashMap<>();
+            UUID resolvedProjectId = request.getProjectId();
+            if (request.getEnvironmentId() != null) {
+                Environment env = environmentRepository.findById(request.getEnvironmentId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Environment not found"));
+                projectAccessHelper.requireMember(env.getProject().getId(), userId);
+                resolvedProjectId = env.getProject().getId();
+                if (env.getActiveVariables() != null) {
+                    vars.putAll(env.getActiveVariables());
+                }
             }
-        }
+            return new AdHocContext(resolvedProjectId, vars);
+        });
+        UUID projectId = context != null ? context.projectId() : request.getProjectId();
+        Map<String, Object> variables = context != null ? context.variables() : new LinkedHashMap<>();
 
         Map<String, String> headers = request.getHeaders() != null
                 ? new LinkedHashMap<>(request.getHeaders())
@@ -123,23 +154,79 @@ public class HttpExecutionServiceImpl implements HttpExecutionService {
     }
 
     @Override
-    @Transactional
     public HttpExecutionResponse executeSavedApi(UUID apiId, UUID userId, ExecuteSavedApiRequest request) {
-        ApiEndpoint api = apiEndpointRepository.findById(apiId)
-                .orElseThrow(() -> new ResourceNotFoundException("API not found"));
-        Project project = api.getFolder().getProject();
-        projectAccessHelper.requireMember(project.getId(), userId);
-
         ExecuteSavedApiRequest effectiveReq = request != null ? request : new ExecuteSavedApiRequest();
-        Map<String, Object> variables = new LinkedHashMap<>(
-                resolveEnvironmentVariables(project.getId(), effectiveReq.getEnvironmentId())
-        );
 
-        HttpExecutionResponse response = executeApiWithVariables(api, variables, effectiveReq);
-        saveLog(userId, project.getId(), api.getId(), null, response);
+        // Snapshot all lazy JPA relationships and scripts in a brief read-only transaction before HTTP I/O.
+        SavedApiSnapshot snapshot = readOnlyTx().execute(status -> {
+            ApiEndpoint api = apiEndpointRepository.findById(apiId)
+                    .orElseThrow(() -> new ResourceNotFoundException("API not found"));
+            Project project = api.getFolder().getProject();
+            UUID folderId = api.getFolder().getId();
+            projectAccessHelper.requireMember(project.getId(), userId);
+
+            Map<String, Object> variables = new LinkedHashMap<>(
+                    resolveEnvironmentVariables(project.getId(), effectiveReq.getEnvironmentId())
+            );
+            String rawUrl = api.getUrl();
+            if (rawUrl.startsWith("/") && project.getBaseUrl() != null && !project.getBaseUrl().isBlank()) {
+                String base = project.getBaseUrl().endsWith("/")
+                        ? project.getBaseUrl().substring(0, project.getBaseUrl().length() - 1)
+                        : project.getBaseUrl();
+                rawUrl = base + rawUrl;
+            }
+            Map<String, Object> authCopy = api.getAuthConfig() != null
+                    ? new LinkedHashMap<>(api.getAuthConfig())
+                    : null;
+
+            return new SavedApiSnapshot(
+                    api.getId(),
+                    api.getName(),
+                    project.getId(),
+                    project.getOrganization() != null ? project.getOrganization().getId() : null,
+                    project.getBaseUrl(),
+                    api.getMethod(),
+                    rawUrl,
+                    toStringMap(api.getHeaders()),
+                    toStringMap(api.getQueryParams()),
+                    authCopy,
+                    api.getBody(),
+                    variables,
+                    loadScripts(project.getId(), folderId, api.getId(), ScriptType.PRE_REQUEST),
+                    loadScripts(project.getId(), folderId, api.getId(), ScriptType.POST_RESPONSE)
+            );
+        });
+        if (snapshot == null) {
+            throw new ResourceNotFoundException("API not found");
+        }
+
+        Map<String, String> mergedHeaders = new LinkedHashMap<>(snapshot.headers());
+        if (effectiveReq.getHeaderOverrides() != null) {
+            mergedHeaders.putAll(effectiveReq.getHeaderOverrides());
+        }
+        Map<String, String> mergedQueryParams = new LinkedHashMap<>(snapshot.queryParams());
+        if (effectiveReq.getQueryParamOverrides() != null) {
+            mergedQueryParams.putAll(effectiveReq.getQueryParamOverrides());
+        }
+        applyAuthConfig(snapshot.authConfig(), mergedHeaders, mergedQueryParams);
+        String body = effectiveReq.getBodyOverride() != null ? effectiveReq.getBodyOverride() : snapshot.body();
+
+        HttpExecutionResponse response = sendHttpRequest(
+                snapshot.method(),
+                snapshot.rawUrl(),
+                mergedHeaders,
+                mergedQueryParams,
+                body,
+                snapshot.variables(),
+                snapshot.preScripts(),
+                snapshot.postScripts(),
+                effectiveReq.getTimeoutMs() != null ? effectiveReq.getTimeoutMs() : 30000,
+                effectiveReq.getFollowRedirects() == null || effectiveReq.getFollowRedirects()
+        );
+        saveLog(userId, snapshot.projectId(), snapshot.apiId(), null, response);
         auditPublisher.publishExecution(
-                project.getOrganization() != null ? project.getOrganization().getId() : null,
-                project.getId(), AuditEntityType.WORKBENCH, api.getId(), api.getName(),
+                snapshot.organizationId(),
+                snapshot.projectId(), AuditEntityType.WORKBENCH, snapshot.apiId(), snapshot.apiName(),
                 userId, null,
                 Map.of(
                         "mode", "SAVED_API",
@@ -257,10 +344,10 @@ public class HttpExecutionServiceImpl implements HttpExecutionService {
             if (!env.getProject().getId().equals(projectId)) {
                 throw new BadRequestException("Environment does not belong to this API's project");
             }
-            return env.getVariables() != null ? env.getVariables() : Collections.emptyMap();
+            return env.getActiveVariables();
         }
         return environmentRepository.findByProjectIdAndIsDefaultTrue(projectId)
-                .map(Environment::getVariables)
+                .map(Environment::getActiveVariables)
                 .orElse(Collections.emptyMap());
     }
 

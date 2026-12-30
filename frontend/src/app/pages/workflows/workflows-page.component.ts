@@ -1,12 +1,20 @@
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  HostListener,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   ActivityAuditLogDto,
   ApiEndpointDto,
   EnvironmentDto,
-  HttpMethod,
-  KeyValuePair,
   ProjectDto,
   ProjectMemberRole,
   WorkflowDto,
@@ -16,30 +24,45 @@ import {
 } from '../../core/models/workspace.models';
 import { AuthService } from '../../core/services/auth.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
-
-interface EditableWorkflowStep {
-  apiId: string;
-  apiName: string;
-  apiMethod: HttpMethod;
-  apiUrl: string;
-  enabled: boolean;
-  delayMs: number;
-  expectedStatus: number | null;
-  continueOnError: boolean;
-  bodyOverride: string;
-  extractPairs: KeyValuePair[];
-  expanded: boolean;
-}
+import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
+import { BreadcrumbItem, PageHeaderComponent } from '../../shared/ui/page-header.component';
+import { StatusBannerComponent } from '../../shared/ui/status-banner.component';
+import { WorkflowExecutionReportComponent } from './components/workflow-execution-report.component';
+import { WorkflowMonitorsModalComponent } from './components/workflow-monitors-modal.component';
+import { WorkflowSidebarComponent } from './components/workflow-sidebar.component';
+import { WorkflowStepCardComponent } from './components/workflow-step-card.component';
+import { EditableWorkflowStep, createStepLocalId } from './components/workflow-step.model';
 
 @Component({
   selector: 'app-workflows-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    PageHeaderComponent,
+    StatusBannerComponent,
+    EmptyStateComponent,
+    WorkflowSidebarComponent,
+    WorkflowStepCardComponent,
+    WorkflowExecutionReportComponent,
+    WorkflowMonitorsModalComponent,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './workflows-page.component.html',
 })
-export class WorkflowsPageComponent implements OnInit {
+export class WorkflowsPageComponent implements OnInit, OnDestroy {
   private readonly workspaceService = inject(WorkspaceService);
   readonly authService = inject(AuthService);
+
+  private projectLoadSeq = 0;
+  private statusTimer: ReturnType<typeof setTimeout> | null = null;
+  private errorTimer: ReturnType<typeof setTimeout> | null = null;
+
+  readonly breadcrumbs: BreadcrumbItem[] = [
+    { label: 'Platform', route: '/workspace' },
+    { label: 'Automation' },
+    { label: 'Workflows' },
+  ];
 
   readonly projects = signal<ProjectDto[]>([]);
   readonly selectedProjectId = signal<string | null>(null);
@@ -48,6 +71,7 @@ export class WorkflowsPageComponent implements OnInit {
   readonly projectApis = signal<ApiEndpointDto[]>([]);
   readonly workflows = signal<WorkflowDto[]>([]);
   readonly selectedWorkflowId = signal<string | null>(null);
+  readonly isLoadingApis = signal<boolean>(false);
 
   // Builder Form State
   readonly workflowName = signal<string>('New API Execution Workflow');
@@ -62,14 +86,9 @@ export class WorkflowsPageComponent implements OnInit {
   readonly executionResult = signal<WorkflowExecutionResponse | null>(null);
   readonly isFullScreen = signal<boolean>(false);
 
-  // Monitors State
+  // Monitors & History State
   readonly showMonitorsModal = signal<boolean>(false);
   readonly monitors = signal<WorkflowMonitorDto[]>([]);
-  readonly monitorName = signal<string>('Health Check Monitor');
-  readonly monitorCron = signal<string>('0 */5 * * * *');
-  readonly monitorEmail = signal<string>('');
-
-  // Workflow Change History Drawer
   readonly showWorkflowHistoryDrawer = signal<boolean>(false);
   readonly workflowHistoryLogs = signal<ActivityAuditLogDto[]>([]);
 
@@ -77,19 +96,32 @@ export class WorkflowsPageComponent implements OnInit {
   readonly statusMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
+  readonly activeProjectName = computed(() => {
+    const id = this.selectedProjectId();
+    return this.projects().find((p) => p.id === id)?.name ?? null;
+  });
+
+  readonly headerBadge = computed(() => {
+    const role = this.currentRole();
+    const project = this.activeProjectName();
+    if (project && role) return `${project} · ${role}`;
+    return role ?? project ?? null;
+  });
+
   readonly canEdit = computed(() => {
     const r = this.currentRole();
     return r === 'OWNER' || r === 'EDITOR' || r === 'MEMBER' || this.authService.isSuperAdmin();
   });
 
-  readonly finalVariableEntries = computed(() => {
-    const vars = this.executionResult()?.finalVariables;
-    if (!vars) return [];
-    return Object.entries(vars).map(([key, value]) => ({
-      key,
-      value: value != null ? String(value) : '',
-    }));
-  });
+  constructor() {
+    // Keep page synchronized with the global TopBar project switcher.
+    effect(() => {
+      const globalId = this.workspaceService.activeProjectId();
+      if (globalId && globalId !== this.selectedProjectId()) {
+        this.selectProject(globalId);
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.workspaceService.getMyProjects().subscribe({
@@ -97,15 +129,26 @@ export class WorkflowsPageComponent implements OnInit {
         this.projects.set(list);
         const preferred = this.workspaceService.activeProjectId();
         const target = list.find((p) => p.id === preferred)?.id ?? list[0]?.id ?? null;
-        if (target) this.selectProject(target);
+        if (target && target !== this.selectedProjectId()) {
+          this.selectProject(target);
+        }
       },
       error: (err) => this.showError(err?.error?.message || 'Failed to load projects'),
     });
   }
 
+  ngOnDestroy(): void {
+    if (this.statusTimer) clearTimeout(this.statusTimer);
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+  }
+
   @HostListener('window:keydown.escape')
   onEscapeKey(): void {
-    if (this.isFullScreen()) {
+    if (this.showWorkflowHistoryDrawer()) {
+      this.showWorkflowHistoryDrawer.set(false);
+    } else if (this.showMonitorsModal()) {
+      this.showMonitorsModal.set(false);
+    } else if (this.isFullScreen()) {
       this.isFullScreen.set(false);
     }
   }
@@ -114,76 +157,106 @@ export class WorkflowsPageComponent implements OnInit {
     this.isFullScreen.update((v) => !v);
   }
 
-  selectProject(projectId: string): void {
-    this.selectedProjectId.set(projectId);
+  dismissBanners(): void {
+    this.statusMessage.set(null);
+    this.errorMessage.set(null);
+  }
+
+  onMobileProjectChange(projectId: string): void {
+    if (!projectId) return;
     this.workspaceService.activeProjectId.set(projectId);
+  }
+
+  selectProject(projectId: string): void {
+    const seq = ++this.projectLoadSeq;
+    this.selectedProjectId.set(projectId);
+    if (this.workspaceService.activeProjectId() !== projectId) {
+      this.workspaceService.activeProjectId.set(projectId);
+    }
+
     this.projectApis.set([]);
+    this.apiToAddId.set(null);
+    this.environments.set([]);
     this.workflows.set([]);
+    this.monitors.set([]);
     this.selectedWorkflowId.set(null);
     this.executionResult.set(null);
+    this.currentRole.set(null);
+    this.isLoadingApis.set(true);
     this.newWorkflowDraft();
 
     const userId = this.authService.currentUser()?.id;
     if (userId) {
       this.workspaceService.getProjectMembers(projectId).subscribe({
         next: (members) => {
+          if (seq !== this.projectLoadSeq) return;
           const me = members.find((m) => m.userId === userId);
           this.currentRole.set(me ? me.role : null);
+        },
+        error: () => {
+          if (seq === this.projectLoadSeq) this.currentRole.set(null);
         },
       });
     }
 
     this.workspaceService.getEnvironments(projectId).subscribe({
       next: (envs) => {
+        if (seq !== this.projectLoadSeq) return;
         this.environments.set(envs);
-        const def = envs.find((e) => e.isDefault);
-        this.workflowEnvId.set(def ? def.id : null);
+        if (!this.selectedWorkflowId()) {
+          const def = envs.find((e) => e.isDefault);
+          this.workflowEnvId.set(def ? def.id : null);
+        }
+      },
+      error: () => {
+        if (seq === this.projectLoadSeq) this.environments.set([]);
       },
     });
 
-    this.workspaceService.getFolders(projectId).subscribe({
-      next: (folders) => {
-        folders.forEach((f) => {
-          this.workspaceService.getApisByFolder(f.id).subscribe({
-            next: (apis) => {
-              this.projectApis.update((prev) => [...prev, ...apis]);
-              if (!this.apiToAddId() && apis.length > 0) {
-                this.apiToAddId.set(apis[0].id);
-              }
-            },
-          });
-        });
+    // Single project-level API fetch (no N+1 folder loop, guarded against stale project switches).
+    this.workspaceService.getApisByProject(projectId).subscribe({
+      next: (apis) => {
+        if (seq !== this.projectLoadSeq) return;
+        this.projectApis.set(apis);
+        this.apiToAddId.set(apis[0]?.id ?? null);
+        this.isLoadingApis.set(false);
+      },
+      error: () => {
+        if (seq !== this.projectLoadSeq) return;
+        this.projectApis.set([]);
+        this.isLoadingApis.set(false);
       },
     });
 
-    this.loadWorkflows(projectId);
-    this.loadMonitors(projectId);
+    this.loadWorkflows(projectId, seq);
+    this.loadMonitors(projectId, seq);
   }
 
-  loadMonitors(projectId: string): void {
+  loadMonitors(projectId: string, seq = this.projectLoadSeq): void {
     this.workspaceService.getMonitorsByProject(projectId).subscribe({
-      next: (list) => this.monitors.set(list),
-      error: () => this.monitors.set([]),
+      next: (list) => {
+        if (seq === this.projectLoadSeq) this.monitors.set(list);
+      },
+      error: () => {
+        if (seq === this.projectLoadSeq) this.monitors.set([]);
+      },
     });
   }
 
-  createMonitor(): void {
+  handleCreateMonitor(payload: { name: string; cronExpression: string; alertEmail?: string }): void {
     if (!this.canEdit()) return;
     const wfId = this.selectedWorkflowId();
-    const projectId = this.selectedProjectId();
-    const name = this.monitorName().trim();
-    const cron = this.monitorCron().trim();
-    if (!wfId || !projectId || !name || !cron) {
-      this.showError('Select a workflow and enter monitor name + cron expression');
+    if (!wfId) {
+      this.showError('Select or save a workflow before scheduling a monitor');
       return;
     }
 
     this.workspaceService
       .createMonitor({
         workflowId: wfId,
-        name,
-        cronExpression: cron,
-        alertEmail: this.monitorEmail().trim() || undefined,
+        name: payload.name,
+        cronExpression: payload.cronExpression,
+        alertEmail: payload.alertEmail,
       })
       .subscribe({
         next: (created) => {
@@ -200,13 +273,18 @@ export class WorkflowsPageComponent implements OnInit {
       next: (updated) => {
         this.monitors.update((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
       },
+      error: (err) => this.showError(err?.error?.message || 'Failed to toggle monitor'),
     });
   }
 
   deleteMonitor(id: string): void {
     if (!this.canEdit()) return;
     this.workspaceService.deleteMonitor(id).subscribe({
-      next: () => this.monitors.update((prev) => prev.filter((x) => x.id !== id)),
+      next: () => {
+        this.monitors.update((prev) => prev.filter((x) => x.id !== id));
+        this.showStatus('Monitor deleted');
+      },
+      error: (err) => this.showError(err?.error?.message || 'Failed to delete monitor'),
     });
   }
 
@@ -220,15 +298,20 @@ export class WorkflowsPageComponent implements OnInit {
     });
   }
 
-  loadWorkflows(projectId: string): void {
+  loadWorkflows(projectId: string, seq = this.projectLoadSeq): void {
     this.workspaceService.getWorkflowsByProject(projectId).subscribe({
       next: (list) => {
+        if (seq !== this.projectLoadSeq) return;
         this.workflows.set(list);
         if (list.length > 0 && !this.selectedWorkflowId()) {
           this.selectWorkflow(list[0]);
         }
       },
-      error: (err) => this.showError(err?.error?.message || 'Failed to load workflows'),
+      error: (err) => {
+        if (seq === this.projectLoadSeq) {
+          this.showError(err?.error?.message || 'Failed to load workflows');
+        }
+      },
     });
   }
 
@@ -236,6 +319,8 @@ export class WorkflowsPageComponent implements OnInit {
     this.selectedWorkflowId.set(null);
     this.workflowName.set('New API Execution Workflow');
     this.workflowDesc.set('');
+    const def = this.environments().find((e) => e.isDefault);
+    this.workflowEnvId.set(def ? def.id : null);
     this.stopOnFailure.set(true);
     this.steps.set([]);
     this.executionResult.set(null);
@@ -251,6 +336,7 @@ export class WorkflowsPageComponent implements OnInit {
 
     this.steps.set(
       (wf.steps || []).map((s) => ({
+        localId: createStepLocalId(),
         apiId: s.apiId,
         apiName: s.apiName,
         apiMethod: s.apiMethod,
@@ -281,6 +367,7 @@ export class WorkflowsPageComponent implements OnInit {
     this.steps.update((prev) => [
       ...prev,
       {
+        localId: createStepLocalId(),
         apiId: api.id,
         apiName: api.name,
         apiMethod: api.method,
@@ -296,6 +383,10 @@ export class WorkflowsPageComponent implements OnInit {
     ]);
   }
 
+  updateStep(index: number, updated: EditableWorkflowStep): void {
+    this.steps.update((prev) => prev.map((step, i) => (i === index ? updated : step)));
+  }
+
   moveStep(index: number, delta: number): void {
     if (!this.canEdit()) return;
     const target = index + delta;
@@ -306,17 +397,26 @@ export class WorkflowsPageComponent implements OnInit {
     this.steps.set(list);
   }
 
+  duplicateStep(index: number): void {
+    if (!this.canEdit()) return;
+    const source = this.steps()[index];
+    if (!source) return;
+    const copy: EditableWorkflowStep = {
+      ...source,
+      localId: createStepLocalId(),
+      extractPairs: source.extractPairs.map((pair) => ({ ...pair })),
+      expanded: false,
+    };
+    this.steps.update((prev) => [
+      ...prev.slice(0, index + 1),
+      copy,
+      ...prev.slice(index + 1),
+    ]);
+  }
+
   removeStep(index: number): void {
     if (!this.canEdit()) return;
     this.steps.update((prev) => prev.filter((_, i) => i !== index));
-  }
-
-  addExtractPair(step: EditableWorkflowStep): void {
-    step.extractPairs.push({ key: '', value: '', enabled: true });
-  }
-
-  removeExtractPair(step: EditableWorkflowStep, idx: number): void {
-    step.extractPairs.splice(idx, 1);
   }
 
   saveWorkflow(): void {
@@ -349,12 +449,15 @@ export class WorkflowsPageComponent implements OnInit {
     });
 
     const existingId = this.selectedWorkflowId();
+    const envId = this.workflowEnvId();
+
     if (existingId) {
       this.workspaceService
         .updateWorkflow(existingId, {
           name,
           description: this.workflowDesc().trim() || undefined,
-          environmentId: this.workflowEnvId(),
+          environmentId: envId,
+          clearEnvironment: envId === null ? true : undefined,
           stopOnFailure: this.stopOnFailure(),
           steps: stepPayloads,
         })
@@ -372,7 +475,7 @@ export class WorkflowsPageComponent implements OnInit {
           projectId,
           name,
           description: this.workflowDesc().trim() || undefined,
-          environmentId: this.workflowEnvId(),
+          environmentId: envId,
           stopOnFailure: this.stopOnFailure(),
           steps: stepPayloads,
         })
@@ -429,34 +532,15 @@ export class WorkflowsPageComponent implements OnInit {
       });
   }
 
-  methodBadgeClass(m: HttpMethod): string {
-    switch (m) {
-      case 'GET':
-        return 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20';
-      case 'POST':
-        return 'text-bhagwa-700 dark:text-bhagwa-400 bg-bhagwa-500/10 border-bhagwa-500/25';
-      case 'PUT':
-      case 'PATCH':
-        return 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25';
-      case 'DELETE':
-        return 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20';
-      default:
-        return 'text-secondary bg-subtle border-app';
-    }
-  }
-
-  objectEntries(obj?: Record<string, unknown> | null): { key: string; value: string }[] {
-    if (!obj) return [];
-    return Object.entries(obj).map(([key, v]) => ({ key, value: v != null ? String(v) : '' }));
-  }
-
   private showStatus(msg: string): void {
     this.statusMessage.set(msg);
-    setTimeout(() => this.statusMessage.set(null), 3000);
+    if (this.statusTimer) clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => this.statusMessage.set(null), 3000);
   }
 
   private showError(msg: string): void {
     this.errorMessage.set(msg);
-    setTimeout(() => this.errorMessage.set(null), 5000);
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.errorTimer = setTimeout(() => this.errorMessage.set(null), 5000);
   }
 }
